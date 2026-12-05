@@ -531,7 +531,7 @@ plugin_scan() {
   if [ -f "$ps_s" ]; then
     grep -Eq "\"$plug_key\"[[:space:]]*:[[:space:]]*false" "$ps_s" && plug_disabled=1
     ps_m=${plug_key#adm@}
-    awk -v k="\"$ps_m\"" 'index($0, k) { on = 1 } on { print } on && /}/ { exit }' "$ps_s" \
+    awk -v k="\"$ps_m\"" 'index($0, k) { on = 1 } on { print; d += gsub(/[{]/, "{"); d -= gsub(/[}]/, "}"); if (d <= 0) exit }' "$ps_s" \
       | grep -Eq '"autoUpdate"[[:space:]]*:[[:space:]]*true' && plug_auto=1
   fi
   return 0

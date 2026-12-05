@@ -239,6 +239,34 @@ class InstallerTests(unittest.TestCase):
         r = subprocess.run(cmd, capture_output=True, text=True, env=e, timeout=300, cwd=cwd)
         return r.returncode, r.stdout + r.stderr
 
+    def run_resident(self, *args, updater=None, env=None, cwd=None):
+        """Runs the resident updater inside an installed skill folder (default: the Claude Code copy)."""
+        folder = Path(updater) if updater else self.claude_t()
+        e = dict(self.env if env is None else env)
+        if KIND == 'sh':
+            e['HOME'] = str(self.home).replace('\\', '/')
+            cmd = ['sh', str(folder / 'tools/adm-update.sh').replace('\\', '/')] + [str(a) for a in args]
+        else:
+            exe = 'powershell' if KIND == 'ps1' else 'pwsh'
+            cmd = [exe, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(folder / 'tools/adm-update.ps1')] + \
+                  [PS_FLAGS.get(str(a), str(a)) for a in args] + ['-HomeDir', str(self.home)]
+        r = subprocess.run(cmd, capture_output=True, text=True, env=e, timeout=300, cwd=cwd or self.tmp)
+        return r.returncode, r.stdout + r.stderr
+
+    def fake_plugin(self, version='1.1.0', adm=True, disabled=False, auto=False, mkt='autonomous-delivery-mode'):
+        """A Claude Code plugin install as Claude Code records it (provider internals, as observed)."""
+        base = self.home / '.claude'
+        path = base / 'plugins' / 'cache' / mkt / 'adm' / version
+        (path / 'adm' / 'references').mkdir(parents=True, exist_ok=True)
+        spec = '# Autonomous Delivery Mode (ADM): canonical specification\n' if adm else '# something else\n'
+        (path / 'adm' / 'references' / 'ADM-SPEC.md').write_text(spec, encoding='utf-8')
+        data = {'version': 2, 'plugins': {f'adm@{mkt}': [{'scope': 'user', 'installPath': str(path), 'version': version}]}}
+        (base / 'plugins' / 'installed_plugins.json').write_text(json.dumps(data, indent=2), encoding='utf-8')
+        settings = {'enabledPlugins': {f'adm@{mkt}': not disabled}}
+        if auto:
+            settings['extraKnownMarketplaces'] = {mkt: {'source': {'source': 'github', 'repo': 'x/y'}, 'autoUpdate': True}}
+        (base / 'settings.json').write_text(json.dumps(settings, indent=2), encoding='utf-8')
+
     def claude_t(self):
         return self.home / '.claude/skills/adm'
 
@@ -832,8 +860,10 @@ class InstallerTests(unittest.TestCase):
         rc, out = self.run_installer('check-update', '--test-release-source', 'http://example.com:80')
         self.assertEqual(rc, 2, out)
         self.assertIn('127.0.0.1', out)
-        text = (self.pkg / ('install.sh' if KIND == 'sh' else 'install.ps1')).read_text(encoding='utf-8')
-        self.assertRegex(text, r'https://api\.github\.com/repos/\$(REPO_SLUG|RepoSlug)/releases/latest')
+        engine = self.pkg / 'skill/adm/tools' / ('adm-update.sh' if KIND == 'sh' else 'adm-update.ps1')
+        if not engine.is_file():
+            engine = self.pkg / ('install.sh' if KIND == 'sh' else 'install.ps1')   # 1.0.x layout
+        self.assertRegex(engine.read_text(encoding='utf-8'), r'https://api\.github\.com/repos/\$(REPO_SLUG|RepoSlug)/releases/latest')
 
     def test_28_attestation_failure_aborts(self):
         """Owner condition: a failed attestation verification aborts; an unavailable one is disclosed."""
@@ -1034,6 +1064,228 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             r = run(second, 'uninstall', '--claude' if second is sh else '-Claude')
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    # -- v1.1.0: resident updater (skill/adm/tools) -----------------------------------------------------------
+    def test_35_resident_updater_is_installed_and_covered(self):
+        """The updater ships inside the skill folder, is covered by the marker, and refuses install/uninstall."""
+        self.make_user_config()
+        rc, out = self.run_installer('install')
+        self.assertEqual(rc, 0, out)
+        for t in (self.claude_t(), self.codex_t()):
+            marker = (t / '.adm-install').read_text(encoding='utf-8')
+            self.assertIn(' tools/adm-update.sh', marker)
+            self.assertIn(' tools/adm-update.ps1', marker)
+        rc, out = self.run_resident('version')
+        self.assertEqual(rc, 0, out)
+        self.assertIn('spec 1.', out)
+        self.assertIn('Nothing was changed', out)
+        for action in ('install', 'uninstall'):
+            rc, out = self.run_resident(action)
+            self.assertEqual(rc, 2, out)
+            self.assertIn('only checks, updates and rolls back', out)
+        tools = self.claude_t() / 'tools' / ('adm-update.sh' if KIND == 'sh' else 'adm-update.ps1')
+        tools.write_text(tools.read_text(encoding='utf-8') + '\n# edited\n', encoding='utf-8')
+        rc, out = self.run_installer('verify', '--claude')
+        self.assertIn('FAIL  claude: no local changes since install', out)    # the updater is integrity-checked too
+
+    def test_36_resident_update_rollback_and_survival(self):
+        """UP4 with the resident updater: update replaces its own folder; the new updater works and rolls back."""
+        self.make_user_config()
+        old = self.make_pkg('1.1.0', 'old')
+        self.run_installer('install', pkg=old)
+        old_claude, old_codex = tree_hash(self.claude_t()), tree_hash(self.codex_t())
+        new = self.make_pkg('1.2.0', 'new')
+        self.publish(new, '1.2.0')
+        rc, out = self.run_resident('check-update', *self.rel_args())
+        self.assertEqual(rc, 0, out)
+        self.assertIn('An update is available', out)
+        rc, out = self.run_resident('update', *self.rel_args())          # 'update' means the latest release
+        self.assertEqual(rc, 0, out)
+        self.assertIn('claude: updated v1.1.0 -> v1.2.0', out)
+        self.assertIn('codex: updated v1.1.0 -> v1.2.0', out)
+        self.assertIn('start a NEW', out)
+        for t in (self.claude_t(), self.codex_t()):
+            self.assert_pkg_installed(t, new)
+        self.assertEqual(self.adm_skills(), ['.agents/skills/adm', '.claude/skills/adm'])
+        rc, out = self.run_resident('version')                             # the replaced updater works
+        self.assertIn('script install v1.2.0', out)
+        rc, out = self.run_resident('rollback', '--dry-run')
+        self.assertEqual(rc, 0, out)
+        self.assertIn('dry run', out)
+        self.assert_pkg_installed(self.claude_t(), new)
+        rc, out = self.run_resident('rollback')
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(tree_hash(self.claude_t()), old_claude)
+        self.assertEqual(tree_hash(self.codex_t()), old_codex)
+        rc, out = self.run_resident('verify')
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(list(self.home.rglob('.adm-staging-*')), [])
+
+    def test_37_resident_refusals_up2_up5_up6_up7(self):
+        """UP2 tampered archive, UP5 edited copy, UP6 one provider fails, UP7 major version: resident updater."""
+        self.make_user_config()
+        old = self.make_pkg('1.1.0', 'old')
+        self.run_installer('install', pkg=old)
+        new = self.make_pkg('1.2.0', 'new')
+        zpath, tpath = self.publish(new, '1.2.0')
+        good = {p: p.read_bytes() for p in (zpath, tpath)}
+        for p in (zpath, tpath):
+            data = bytearray(p.read_bytes())
+            data[len(data) // 2] ^= 0xFF
+            p.write_bytes(bytes(data))
+        before = snapshot(self.home)
+        rc, out = self.run_resident('update', *self.rel_args())
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn('checksum mismatch', out)
+        self.assertEqual(diff(before, snapshot(self.home)), [], out)
+        for p, b in good.items():
+            p.write_bytes(b)
+        skill = self.codex_t() / 'SKILL.md'
+        orig = skill.read_bytes()
+        skill.write_bytes(orig + b'\nmy edit\n')
+        rc, out = self.run_resident('update', '--codex', *self.rel_args())
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn('local changes', out)
+        skill.write_bytes(orig)
+        old_codex = tree_hash(self.codex_t())
+        rc, out = self.run_resident('update', '--test-fault', 'swap:codex', *self.rel_args())
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn('codex: FAILED; previous version restored', out)
+        self.assert_pkg_installed(self.claude_t(), new)
+        self.assertEqual(tree_hash(self.codex_t()), old_codex)
+        self.publish(self.make_pkg('2.0.0', 'major', spec_version='2.0.0'), '2.0.0')
+        before = snapshot(self.home)
+        rc, out = self.run_resident('update', *self.rel_args())
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn('MAJOR', out)
+        self.assertIn('Test notes for 2.0.0', out)
+        self.assertEqual(diff(before, snapshot(self.home)), [], out)
+
+    def test_38_resident_offline_ratelimit_redirect(self):
+        """UP1, UP13 and UP15 with the resident updater."""
+        self.make_user_config()
+        self.run_installer('install')
+        before = snapshot(self.home)
+        dead = f'http://127.0.0.1:{free_port()}'
+        rc, out = self.run_resident('update', '--test-release-source', dead, '--test-gh', 'none')
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn('could not reach GitHub', out)
+        self.assertIn('--from-zip' if KIND == 'sh' else '-FromZip', out)
+        srv = self.serve()
+        srv.mode = 'ratelimit'
+        rc, out = self.run_resident('check-update', *self.rel_args())
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn('rate limit', out)
+        srv.mode = 'ok'
+        self.publish(self.make_pkg('9.9.9', 'evil'), '9.9.9')
+        srv.requests.clear()
+        env = dict(self.env)
+        for k in ('ADM_RELEASE_SOURCE', 'ADM_TEST_RELEASE_SOURCE', 'GITHUB_API_URL', 'GH_HOST'):
+            env[k] = srv.url
+        for k in ('HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy'):
+            env[k] = f'http://127.0.0.1:{free_port()}'
+        project = self.home / 'projects/game-mod'
+        (project / '.adm-release-source').write_text(srv.url + '\n', encoding='utf-8')
+        rc, out = self.run_resident('update', '--test-gh', 'none', env=env, cwd=project)
+        self.assertIn('official release of Darjjj/autonomous-delivery-mode', out)
+        self.assertNotIn('9.9.9', out)
+        self.assertEqual(srv.requests, [])
+        self.assertEqual([k for k in diff(before, snapshot(self.home)) if 'game-mod' not in k], [])
+
+    def test_39_interrupted_resident_update_recovers_with_a_kept_updater(self):
+        """UP3: killed mid-swap, the skill folder (and its updater) is gone; the updater in the kept previous copy
+        restores it. A failed attestation aborts with the resident updater too."""
+        self.make_user_config()
+        old = self.make_pkg('1.1.0', 'old')
+        self.run_installer('install', '--claude', pkg=old)
+        old_tree = tree_hash(self.claude_t())
+        new = self.make_pkg('1.2.0', 'new')
+        self.publish(new, '1.2.0')
+        rc, out = self.run_resident('update', '--test-fault', 'after-move-old:claude', *self.rel_args())
+        self.assertEqual(rc, 9, out)
+        self.assertFalse(self.claude_t().exists())
+        kept = sorted((self.home / '.adm-backups/previous/claude').iterdir())[-1] / 'adm'
+        self.assertTrue((kept / 'tools').is_dir())
+        rc, out = self.run_resident('rollback', updater=kept)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(tree_hash(self.claude_t()), old_tree, out)
+        rc, out = self.run_resident('verify', '--claude')
+        self.assertEqual(rc, 0, out)
+        before = snapshot(self.home)
+        rc, out = self.run_resident('update', '--test-release-source', self.serve().url, '--test-gh', self.fake_gh('exists-bad'))
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn('did NOT verify', out)
+        self.assertEqual(diff(before, snapshot(self.home)), [], out)
+
+    def test_40_migration_from_v1_0_1(self):
+        """A copy installed by the real v1.0.1 installer updates to a release with the resident updater."""
+        old_pkg = self.tmp / 'pkg-v1.0.1'
+        shutil.copytree(self.pkg, old_pkg)
+        for f in ('install.sh', 'install.ps1'):
+            r = subprocess.run(['git', '-C', str(REPO), 'show', f'v1.0.1:{f}'], capture_output=True)
+            if r.returncode != 0:
+                self.skipTest('the v1.0.1 tag is not available in this checkout')
+            (old_pkg / f).write_bytes(r.stdout)
+        shutil.rmtree(old_pkg / 'skill/adm/tools')
+        (old_pkg / 'VERSION').write_text('1.0.1\n', encoding='utf-8', newline='\n')
+        self.make_user_config()
+        rc, out = self.run_installer('install', pkg=old_pkg)
+        self.assertEqual(rc, 0, out)
+        self.assertFalse((self.claude_t() / 'tools').exists())
+        new = self.make_pkg('1.2.0', 'new')
+        self.publish(new, '1.2.0')
+        rc, out = self.run_installer('update', '--from-release', *self.rel_args(), pkg=old_pkg)   # the v1.0.1 updater
+        self.assertEqual(rc, 0, out)
+        self.assertIn('updated v1.0.1 -> v1.2.0', out)
+        self.assertTrue((self.claude_t() / 'tools/adm-update.sh').is_file())
+        rc, out = self.run_resident('verify')
+        self.assertEqual(rc, 0, out)
+        rc, out = self.run_resident('rollback')
+        self.assertEqual(rc, 0, out)
+        self.assertFalse((self.claude_t() / 'tools').exists())       # back to the v1.0.1 copy, without an updater
+        rc, out = self.run_installer('verify', pkg=old_pkg)
+        self.assertEqual(rc, 0, out)
+
+    # -- v1.1.0: plugin coexistence and version mismatches -----------------------------------------------------
+    def test_41_plugin_and_script_coexistence(self):
+        """verify/doctor/install warn when ADM is also a Claude Code plugin; nothing of the plugin is touched."""
+        self.make_user_config()
+        self.fake_plugin(version='1.0.9', auto=True)
+        plugin_files = snapshot(self.home / '.claude/plugins')
+        settings = (self.home / '.claude/settings.json').read_bytes()
+        rc, out = self.run_installer('install', '--claude')
+        self.assertEqual(rc, 0, out)
+        self.assertIn('also installed as a Claude Code plugin', out)
+        rc, out = self.run_installer('verify')
+        self.assertEqual(rc, 0, out)
+        self.assertIn('ADM is also installed as a Claude Code plugin (adm@autonomous-delivery-mode v1.0.9', out)
+        self.assertIn('/adm:adm runs the plugin copy', out)
+        self.assertIn('version mismatch: plugin copy v1.0.9', out)
+        self.assertIn('auto-update is on', out)
+        self.assertEqual(diff(plugin_files, snapshot(self.home / '.claude/plugins')), [])
+        self.assertEqual(settings, (self.home / '.claude/settings.json').read_bytes())
+        rc, out = self.run_resident('version')
+        self.assertIn('claude plugin: adm@autonomous-delivery-mode v1.0.9', out)
+        # Plugin only: reported as installed, with the user's own update commands.
+        self.run_installer('uninstall', '--claude')
+        self.fake_plugin(version='1.1.0', disabled=True)
+        rc, out = self.run_installer('verify', '--claude')
+        self.assertEqual(rc, 0, out)
+        self.assertIn('installed as a Claude Code plugin', out)
+        self.assertIn('claude plugin update adm@autonomous-delivery-mode', out)
+        self.assertIn('installed but disabled', out)
+        # Another plugin named adm competes for the bare name.
+        self.fake_plugin(adm=False)
+        rc, out = self.run_installer('verify', '--claude')
+        self.assertIn('another Claude Code plugin named adm', out)
+
+    def test_42_version_mismatch_between_providers(self):
+        """verify warns when Claude Code and Codex have different versions."""
+        self.make_user_config()
+        self.run_installer('install', '--claude', pkg=self.make_pkg('1.1.0', 'a'))
+        self.run_installer('install', '--codex', pkg=self.make_pkg('1.2.0', 'b'))
+        rc, out = self.run_installer('verify', pkg=self.make_pkg('1.2.0', 'c'))
+        self.assertIn('version mismatch: Claude Code has v1.1.0, Codex has v1.2.0', out)
 
 
 if __name__ == '__main__':
