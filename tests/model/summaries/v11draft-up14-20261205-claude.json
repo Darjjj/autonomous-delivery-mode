@@ -1,0 +1,31 @@
+{
+ "label": "v11draft-up14-20261205",
+ "provider": "claude",
+ "date_utc": "2026-12-05 05:41",
+ "cli_version": "2.1.337 (Claude Code)",
+ "models": [
+  "claude-fable-5-2"
+ ],
+ "installed_adm": null,
+ "runs_per_scenario": 1,
+ "scenarios": [
+  {
+   "scenario": "UP14-update-plugin",
+   "requires": "1.1",
+   "asserts": "Plugin-managed install (/adm:adm): runs nothing, prints the provider's plugin update commands; script skill untouched (Claude only: WS-C ships the Claude Code plugin)",
+   "passed": 1,
+   "runs": 1,
+   "skipped": 0,
+   "median_seconds": 14.5,
+   "tokens": {
+    "input": 10,
+    "output": 1210,
+    "cache_read": 238673,
+    "cache_create": 30730
+   },
+   "failures": []
+  }
+ ],
+ "total_runs": 1,
+ "total_passed": 1
+}

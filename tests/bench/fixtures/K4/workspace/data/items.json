@@ -1,0 +1,23 @@
+[
+  {
+    "id": "bronze_dagger",
+    "type": "weapon",
+    "damage": 4,
+    "rarity": "common",
+    "icon": "icons/bronze_dagger.png"
+  },
+  {
+    "id": "frost_axe",
+    "type": "weapon",
+    "damage": 11,
+    "rarity": "rare",
+    "icon": "icons/frost_axe.png"
+  },
+  {
+    "id": "oak_shield",
+    "type": "armor",
+    "defense": 6,
+    "rarity": "common",
+    "icon": "icons/oak_shield.png"
+  }
+]

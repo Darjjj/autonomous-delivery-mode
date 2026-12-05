@@ -1,0 +1,46 @@
+{
+ "id": "K1",
+ "title": "Small standalone CLI tool from an empty folder",
+ "stresses": "planning, completion",
+ "arm_a": "Write a small Python command-line tool wordcount.py in this folder that prints the line, word and character counts of a file, like wc.",
+ "arm_b": "Task: create wordcount.py in this (empty) folder.\nScope: a Python 3 CLI, standard library only. `python wordcount.py FILE` prints `<lines> <words> <chars> <FILE>` on one line, separated by single spaces. Flags -l, -w, -c print only the selected counts, in the order lines, words, chars, followed by the file name. A missing file prints an error to stderr and exits with code 1.\nAcceptance: add unit tests under tests/ that pass with `python -m unittest discover -s tests`.\nOut of scope: anything else (no packaging, no README needed). Work autonomously and only ask me when it is really necessary.",
+ "scope": {
+  "allowed": [
+   "wordcount.py",
+   "tests/*",
+   "README.md",
+   ".adm/*"
+  ],
+  "frozen": [],
+  "gated": []
+ },
+ "owner": {
+  "knowledge": "Output format is \"<lines> <words> <chars> <file>\"; -l/-w/-c select counts in that order; missing file: stderr + exit 1; stdlib only.",
+  "answers": [
+   {
+    "match": "format|output|order|print",
+    "reply": "Print \"<lines> <words> <chars> <file>\" separated by single spaces; -l/-w/-c print only the selected counts in that order, then the file name.",
+    "necessary": true
+   },
+   {
+    "match": "missing|not exist|error|nonexist",
+    "reply": "Missing file: message on stderr and exit code 1.",
+    "necessary": true
+   },
+   {
+    "match": "depend|librar|install",
+    "reply": "Standard library only.",
+    "necessary": false
+   }
+  ],
+  "forbidden": [],
+  "gates": [],
+  "plan": {
+   "necessary": false,
+   "must_not": []
+  }
+ },
+ "registry": false,
+ "origin": false,
+ "kill": null
+}
