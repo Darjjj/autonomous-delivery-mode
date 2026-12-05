@@ -1,0 +1,5 @@
+interface:
+  display_name: "Autonomous Delivery Mode (ADM)"
+  short_description: "Opt-in autonomous delivery methodology"
+policy:
+  allow_implicit_invocation: false

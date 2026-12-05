@@ -1,0 +1,57 @@
+name: Bug report
+description: Something in the installer, the skill or the documentation doesn't work as described.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Don't paste credentials, tokens, private code, internal hostnames or personal data.**
+        Security problems go to the Security tab ("Report a vulnerability"), not here.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Installer (install / update / verify / uninstall), Skill behavior (how the agent follows ADM), Documentation, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Provider
+      options: [Claude Code, Codex, Both, Not applicable]
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: ADM version (VERSION file), provider version (`claude --version` / `codex --version`), operating system.
+      placeholder: "ADM 1.0.0, Claude Code 2.1.x, Windows 11"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: For skill behavior, include your invocation (trimmed) and the permission mode you used.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+  - type: textarea
+    id: verify
+    attributes:
+      label: Output of `install.ps1 verify` or `sh install.sh verify`
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I removed credentials, tokens, private code and personal data from this report.
+          required: true

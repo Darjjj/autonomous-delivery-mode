@@ -1,0 +1,36 @@
+name: installer-tests
+
+# Installer tests only: throwaway home folders, no model calls, no secrets, no network use by the code under test.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, installer: sh }
+          - { os: macos-latest, installer: sh }
+          - { os: windows-latest, installer: ps1 }
+          - { os: windows-latest, installer: pwsh }
+          - { os: windows-latest, installer: sh }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Installer tests (${{ matrix.installer }})
+        shell: bash
+        env:
+          ADM_INSTALLER: ${{ matrix.installer }}
+        run: python tests/test_install.py

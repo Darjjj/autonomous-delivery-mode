@@ -1,0 +1,8 @@
+# ADM progress records and local evidence of the maintainer (never published)
+.adm/
+# Test output
+tests/work/
+tests/results/
+__pycache__/
+*.pyc
+dist/
