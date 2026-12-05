@@ -34,12 +34,17 @@ $ClaudeT = Join-Path $ClaudeBase 'skills\adm'
 function Get-Sha([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
 
 # "<sha256> <relative path>" lines for every file except the marker, sorted ordinally (same as the shell installer).
+# Relative paths are built from item names, not by trimming FullName: a path given in short (8.3) form, such as
+# C:\Users\RUNNER~1, and the long form that Get-ChildItem returns would not line up.
+function Get-RelFiles([string]$Dir, [string]$Prefix) {
+  foreach ($i in @(Get-ChildItem -LiteralPath $Dir -Force)) {
+    if ($i.PSIsContainer) { Get-RelFiles $i.FullName "$Prefix$($i.Name)/" } else { "$Prefix$($i.Name)" }
+  }
+}
 function Get-Manifest([string]$Dir) {
-  $full = (Resolve-Path -LiteralPath $Dir).ProviderPath.TrimEnd('\')
-  $rels = @(Get-ChildItem -LiteralPath $full -Recurse -File -Force | Where-Object { $_.Name -ne $MarkerName } |
-      ForEach-Object { $_.FullName.Substring($full.Length + 1).Replace('\', '/') })
+  $rels = @(Get-RelFiles $Dir '' | Where-Object { $_ -ne $MarkerName })
   [Array]::Sort($rels, [StringComparer]::Ordinal)
-  ($rels | ForEach-Object { "$(Get-Sha (Join-Path $full $_)) $_" }) -join "`n"
+  ($rels | ForEach-Object { "$(Get-Sha (Join-Path $Dir $_)) $_" }) -join "`n"
 }
 function Get-MarkerLines([string]$Dir, [string]$Key) {
   $m = Join-Path $Dir $MarkerName
