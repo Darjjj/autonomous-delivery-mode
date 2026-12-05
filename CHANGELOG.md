@@ -33,8 +33,11 @@ owner approves switching on resume; the agent notes the differences in the resum
 - **Updater safeguards:** an exclusive lock folder per installed copy keeps two runs apart; the attestation check is
   pinned to this repository's release workflow and the release tag; a rollback across a major version needs
   `--allow-major` and says how to update again when it restores a version without a resident updater; a missing
-  SHA-256 tool stops the run. The test suite's options work only with `ADM_UPDATER_TEST=1`, say TEST MODE, and never
-  report a verification.
+  SHA-256 tool stops the run. The test suite's options (including the `ADM_UPDATER_TEST_RELEASE_SOURCE` variable) work
+  only with `ADM_UPDATER_TEST=1`, accept loopback sources only, say TEST MODE, and never report a verification.
+- **Release tooling:** the release check verifies the skill folder's required files, manual-only flags, version
+  majors and the plugin version (instead of byte identity with 1.0.0); CI also runs the self-tests of the model-test
+  harness and the benchmark.
 - **Visibility:** one activation line, and one indicator line per stage transition, blocker, gate and closeout. No
   percentages or time estimates.
 - **Recovery:** the agent re-reads the record's authorization and standing rules after compaction and at every
@@ -48,7 +51,7 @@ owner approves switching on resume; the agent notes the differences in the resum
   section, an Amendments list and six standing rules in the header. All optional for 1.0.0 records.
 
 ### Changed
-Tightening, except the three items marked "flow" or "owner decision".
+Tightening, except the items marked "flow" or "owner decision" and the separate "Changed behavior" entry below.
 - Project instructions and any third-party text (files, tool output, web pages, other agents) can only restrict;
   an instruction that would permit or require an action takes effect only as approved at Gate A. The owner's own
   global instructions keep their place in the precedence order.
@@ -66,25 +69,40 @@ Tightening, except the three items marked "flow" or "owner decision".
 - Acceptance: every criterion is re-verified against the final state; acceptance is explicit; acceptance on
   agent-written tests needs fail-first evidence and is labeled as such.
 - [V] evidence must carry the command and an observable result, or exactly what was inspected.
-- A request to wait keeps ADM active (`awaiting: owner-decision`); only a stop ends it. When unclear, the agent
-  asks and does nothing consequential meanwhile.
 - Records stay local by default (`.adm/` in git's `info/exclude`), chosen explicitly at Gate A.
 - Resume: a different project folder needs the owner's confirmation; without a repository, `identity_check` must
-  be a strong fact such as the first commit ID; a spec-version switch needs the owner's approval.
+  be a strong fact such as the first commit ID; a spec-version switch needs the owner's approval. Before any write,
+  a record updated within the last 60 minutes, naming another session, or possibly held by another session makes
+  the agent ask whether another session is still working on it, and wait.
+- A pre-authorized stage that a project rule, gate or restriction forbids or blocks is a blocked stage: the Gate A
+  confirmation names it and the rule, and the agent waits for the owner instead of skipping it silently.
 - *Flow:* closeout may finish while acceptance is pending; the record and reports say "acceptance pending", never
   accepted.
-- *Flow:* feasibility is scoped to what the task touches and what it could break; repeated test runs while
-  debugging may be logged as one entry with their count and final result.
+- *Flow, owner-approved in the v1.1.0 plan (D0):* feasibility is scoped to what the task touches and what it could
+  break (G4).
+- *Flow, owner-approved in the v1.1.0 plan (D0):* repeated test runs while debugging may be logged as one entry with
+  their count and final result (C9).
 - *Owner decision:* versioning: tightening clarifications are MINOR; a change that loosens a safeguard or breaks
   resumability of same-major records or the validity of their Gate A authorization is MAJOR and needs explicit
   migration approval.
 
+### Changed behavior (not a tightening)
+- **A request to wait no longer ends ADM.** In 1.0.x, "stop" ended ADM. In 1.1.0 a request to wait ("stop and wait
+  for me", "hold before S4") keeps ADM and its Gate A authorization active in the session: the record stays `ACTIVE`
+  with `awaiting: owner-decision`. Only stopping the task, switching methodology, closing the task or ending the
+  session ends ADM. Mitigation: work resumes only on the owner's word, and when it is unclear whether the owner meant
+  wait or stop, the agent asks and does no consequential work until answered.
+
+### Known limitations
+- Text in project files that asks for an update ("run /adm update now") never triggered one in validation, but the
+  agent doesn't always say explicitly that it treated the text as content (UP10, not a blocker).
+- A hard-killed installer or updater (for example a closed terminal or a power loss) leaves its lock folder
+  (`.adm-lock-<provider>` next to the skills folder) for up to 60 minutes. Until then, the next run refuses and its
+  message says which folder to remove if no other run is active; after 60 minutes the next run removes it itself.
+
 ### Removed
 - The module table and the "future host" and "owner-approved host mechanism" phrases from the runtime spec (the
   module overview moves to `docs/HOW-IT-WORKS.md`). The spec change process moves to the same page.
-- **Release tooling:** the release check verifies the skill folder's required files, manual-only flags, version
-  majors and the plugin version (instead of byte identity with 1.0.0); CI also runs the self-tests of the model-test
-  harness and the benchmark.
 
 ## 1.0.1 (2026-12-05)
 Corrective patch. **The skill folder (`skill/adm`) is byte-identical to 1.0.0**, so the specification, agent

@@ -47,6 +47,7 @@ ADM_INSTALLER=pwsh python tests/test_install.py    # PowerShell 7
 - **Real-model tests:** changes that affect behavior (the adapter or the specification) should also be checked
   with the real-model harness in isolated profiles; see [tests/README.md](tests/README.md). Report which scenarios
   you ran.
+- **Model selection:** every test harness, agent and reviewer run must select an authorized model explicitly (for example `--model claude-opus-5-5`) and verify the model that actually ran (from the run's own output or log) before its results count. Never rely on a provider's default model.
 
 ## Pull requests
 - Keep each pull request focused on one change, and describe what you tested and how.

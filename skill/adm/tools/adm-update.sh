@@ -128,6 +128,12 @@ fi
 # Test-only options work only when the test suite also sets ADM_UPDATER_TEST=1. While any is active, the run says
 # TEST MODE and never reports anything as verified.
 test_mode=0
+# The test suite may also name its release source in ADM_UPDATER_TEST_RELEASE_SOURCE, honored only together with
+# ADM_UPDATER_TEST=1 and under the same rules as --test-release-source (loopback only, TEST MODE).
+if [ -z "$test_source" ] && [ -n "${ADM_UPDATER_TEST_RELEASE_SOURCE:-}" ]; then
+  if [ "${ADM_UPDATER_TEST:-}" = 1 ]; then test_source=$ADM_UPDATER_TEST_RELEASE_SOURCE
+  else say "NOTE: ADM_UPDATER_TEST_RELEASE_SOURCE is ignored outside the test suite; the official release source is used."; fi
+fi
 if [ -n "$test_source$test_fault$test_gh" ] || [ "$test_block" = 1 ]; then
   [ "${ADM_UPDATER_TEST:-}" = 1 ] || die_usage "test-only options are refused outside the test suite (they need ADM_UPDATER_TEST=1)"
   test_mode=1

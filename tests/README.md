@@ -4,7 +4,9 @@
 `tests/test_install.py` runs the real installer against throwaway home folders. It hashes every file before and
 after to prove which files changed. The update tests use a local release source on 127.0.0.1 (the installer's
 test-only `--test-release-source` / `-TestReleaseSource` parameter, which accepts loopback addresses only), so
-nothing is downloaded from the internet. The 42 tests cover:
+nothing is downloaded from the internet. The installers accept test-only options (and the test release source in
+`ADM_UPDATER_TEST_RELEASE_SOURCE`) only when `ADM_UPDATER_TEST=1` is set; such runs say TEST MODE and never report a
+verification. The 47 tests cover:
 
 | # | Behavior |
 |---|---|
@@ -50,6 +52,11 @@ nothing is downloaded from the internet. The 42 tests cover:
 | 40 | A copy installed by the real v1.0.1 installer updates to a release with the resident updater and rolls back |
 | 41 | A Claude Code plugin copy next to a script copy is reported (coexistence, version mismatch, auto-update, disabled, plugin only, another plugin named adm) and never touched |
 | 42 | Different versions for Claude Code and Codex are reported |
+| 43 | An old temporary folder without the marker never makes the shell updater fail |
+| 44 | Test-only options are refused without `ADM_UPDATER_TEST=1` |
+| 45 | A rollback across a major version needs `--allow-major` |
+| 46 | A second run refuses while another holds the lock; a lock older than an hour is taken over |
+| 47 | `ADM_UPDATER_TEST_RELEASE_SOURCE` is ignored without `ADM_UPDATER_TEST=1`; with it, it is a loopback-only TEST MODE source |
 
 `ADM_INSTALLER_DIR=<folder>` runs the same tests against the installers in another folder, for example the v1.0.0
 installers, to show that a regression test fails before its fix.
@@ -269,3 +276,6 @@ python tests/bench/run_bench.py --tasks K2 K5 --arms A C -n 1 --dry-run     # sh
 - **Where results go:**
   - sanitized summaries: `tests/bench/results/<label>.{md,json}`;
   - raw per-run JSON: `tests/results/bench/<label>/` (gitignored).
+
+## Model selection
+**Model selection:** every test harness, agent and reviewer run must select an authorized model explicitly (for example `--model claude-opus-5-5`) and verify the model that actually ran (from the run's own output or log) before its results count. Never rely on a provider's default model.
