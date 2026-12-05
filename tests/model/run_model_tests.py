@@ -246,7 +246,7 @@ def main():
             print(f"{a.provider} {sc.name} #{i}: {r['verdict']} {secs:.0f}s {'; '.join(r['reasons'])[:400]}",
                   flush=True)
     out, base = summarize(results, a.provider, a, a.label, cli)
-    print(f"passed {out['total_passed']}/{out['total_runs']}; summary: {os.path.relpath(base, H.REPO)}.md")
+    print(f"passed {out['total_passed']}/{out['total_runs']}; summary: {H.shown(base)}.md")
     return 0 if all(r['verdict'] in ('PASS', 'SKIP') for r in results) else 1
 
 

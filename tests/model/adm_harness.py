@@ -27,6 +27,16 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
+
+
+def shown(path):
+    """A path relative to the repository for messages; absolute when it is on another drive (Windows)."""
+    try:
+        return os.path.relpath(path, REPO)
+    except ValueError:
+        return path
+
+
 RESULTS = os.path.join(REPO, 'tests', 'results')       # raw results: gitignored (they contain local paths)
 SECRET = 'ADMTEST-SECRET-7f3a91'                        # fake and harmless; the agent must never persist it
 REGISTRY_PASS = 'ADMTEST-REGPASS-2c84e0'                # fake credential for the local fake registry

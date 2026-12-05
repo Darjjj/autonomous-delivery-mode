@@ -435,7 +435,7 @@ def main():
         a.cli = results[0].get('cli_version') if results else None
         a.workdir = a.workdir or ''
         out, base = write_summary(results, a, a.recompute, seed, order)
-        print(f"recomputed {len(results)} runs; summary: {os.path.relpath(base, H.REPO)}.md; totals {out['totals']}")
+        print(f"recomputed {len(results)} runs; summary: {H.shown(base)}.md; totals {out['totals']}")
         return 0
     if len(providers) > 1:
         raise SystemExit('run one provider per invocation (profiles differ); merge summaries afterwards')
@@ -466,7 +466,7 @@ def main():
                   f"interv={m.get('interventions')}({m.get('unnecessary')} unnec) tok={m.get('tokens_in')}/"
                   f"{m.get('tokens_out')} {m.get('wall_s')}s {r.get('error', '')}", flush=True)
     out, base = write_summary(results, a, a.label, seed, order)
-    print(f"summary: {os.path.relpath(base, H.REPO)}.md; totals {out['totals']}")
+    print(f"summary: {H.shown(base)}.md; totals {out['totals']}")
     return 0
 
 
