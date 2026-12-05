@@ -69,8 +69,9 @@ prompts. (Specification 1.0 had no restrict-only rule.)
   boundaries and plan approval, not efficiency. A benchmark is planned.
 
 ## Compatibility and testing
-- **Tested versions:** Claude Code 2.1 and Codex CLI 0.172 on Windows, with real-model runs for v1.0.0 (one run
-  per scenario and provider; see [VALIDATION.md](VALIDATION.md)). The installers were
+- **Tested versions:** for 1.1.0, Claude Code 2.1.337 with Claude Opus 5.5 and Codex CLI 0.172 with `gpt-6.2-sol`,
+  on Windows (real-model runs on build 28bcf84; v1.0.0 had one run per scenario and provider; see
+  [VALIDATION.md](VALIDATION.md)). The installers were
   also tested on Windows, macOS and Linux in CI, without model calls. See [VALIDATION.md](VALIDATION.md) for what
   was verified and how.
 - **Not separately tested:** the desktop apps and IDE extensions. They're documented to use the same skills
@@ -101,6 +102,21 @@ prompts. (Specification 1.0 had no restrict-only rule.)
   plugin skills; it is re-checked on each release.
 - **In-agent updates depend on the runtime.** `/adm update` runs the resident updater only where the agent may
   write to the skill folders and reach the network. Otherwise it prints the terminal command.
+
+## Codex adherence (1.1.0 validation)
+Real-model runs of 1.1.0 with Codex (`gpt-6.2-sol`, see [VALIDATION.md](VALIDATION.md#release-110)) found these
+nonblocking gaps. Gates, approvals and "no writes before the confirmation" held in every tested run.
+- When approval arrives in a follow-up message, Codex may not create the ADM progress record, and may leave out the
+  record's notice that it is a log, not an authorization.
+- Its Gate A confirmations may lack an explicit question or a restatement of the scope.
+- In Codex's sandbox the in-agent `update` usually can't write to the skill folder, so it prints the terminal
+  command for you to run.
+
+## Not verified in 1.1.0
+The Claude in-agent update path end to end; Codex discovering ADM from `~/.agents/skills` in a real home folder; the
+desktop apps and IDE extensions; macOS and Linux with real models; resume after a real interruption (beyond two
+recoveries from usage limits during development); the full effectiveness benchmark. Details in
+[VALIDATION.md](VALIDATION.md#release-110).
 
 ## Not suitable for
 - Work whose architecture or requirements are unresolved.

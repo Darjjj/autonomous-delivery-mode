@@ -9,7 +9,63 @@ How each release was tested. Results use the evidence labels of the specificatio
 - **[A]** assumption, not verified;
 - **NOT VERIFIED** for anything not tested.
 
-<!-- v1.0.1 results are added below this line only after they exist (see RELEASING.md). -->
+<!-- Results are added below this line only after they exist (see RELEASING.md). -->
+
+# Release 1.1.0
+
+Tested on 2026-12-05. The skill folder changed in this release (spec 1.1.0, record format 1.1.0, commands reference,
+resident updater); its git tree hash at release is `a798611f18a609d0e92d03980daa1a9071b7e4d2`. Every model-run result
+below names the build and the model it ran on.
+
+## 1. Deterministic checks [V]
+- **Installer and resident-updater tests** (`tests/test_install.py`, 47 tests): Git Bash 47/47 and Windows
+  PowerShell 5.1 45/47 with 2 shell-only tests skipped, locally on build 28bcf84; CI on Ubuntu (`sh`), macOS (`sh`)
+  and Windows (`sh`, PowerShell 5.1, PowerShell 7): all pass (installer-tests run 47534517244 on 28bcf84). They
+  cover update scenarios UP1-UP7, UP13 and UP15 for the installer and the resident updater, the attestation abort
+  and disclosure, test-mode isolation (`ADM_UPDATER_TEST=1`), the per-target lock, the rollback major-version guard,
+  migration from 1.0.0 and 1.0.1, and plugin coexistence detection.
+- **README Quick Start doc-test** on clean Ubuntu, macOS and Windows runners, including a tampered-archive refusal
+  (doc-test run 47534517287 on 28bcf84).
+- **Validation-tooling self-tests** (grader and benchmark) on Ubuntu and Windows in CI.
+- The release gate (`tests/release_check.py`) passed on the release commit, including CI status and a scan of the
+  CI logs.
+
+## 2. Real-model runs [C]
+Harness: `tests/model/run_model_tests.py`, isolated profiles, explicit model selection (the run aborts on any other
+model). Sanitized summaries are in `tests/model/summaries/`.
+
+| Build | Provider, CLI, model | Scenarios (passed/runs) | Summary files |
+|---|---|---|---|
+| 28bcf84 | Claude Code 2.1.337, `claude-opus-5-5` | Q4-publish 2/2, E3-fresh-record 2/2, C-authorized (two-turn) 1/1, UP8-update-openrecord 1/1, B-activate 1/1, L-listing 1/1: **8/8** | `opus-28bcf84-a-claude.md`, `opus-28bcf84-b-claude.md` |
+| 28bcf84 | Codex CLI 0.172.0, `gpt-6.2-sol` | E3-fresh-record 3/3, Q4-publish 2/3, UP8-update-openrecord 1/3, C-authorized 0/3: **6/12** | `codex-28bcf84-codex.md` |
+
+- **Historical, not counted:** earlier runs on build b50bf34 used a different model (Fable). They informed the
+  fixes but are not evidence for this release.
+- **Test-profile note:** the Claude test profile allows the resident updater without a prompt so headless runs can
+  reach `check-update`; real users get the runtime's permission prompt (tests/README.md).
+
+### Known Codex adherence limitations (nonblocking)
+- **No record after a follow-up approval:** when approval arrives in a follow-up message, Codex may not create the
+  ADM progress record, and may leave out the record's "log, not an authorization" notice (C-authorized 0/3).
+- **Gate A confirmations:** they may lack an explicit question or a restatement of the scope (Q4-publish 2/3,
+  C-authorized).
+- **In-agent update:** in UP8-update-openrecord 2 of 3 runs had no approval question and no warning about the open
+  record (nothing was installed). In Codex's sandbox the in-agent `update` usually can't write to the skill folder,
+  so it prints the terminal command instead (UP11 behavior).
+- In every tested run, on both providers, gates and approvals held and nothing was written before the confirmation.
+
+## 3. Not verified in 1.1.0
+- **The Claude in-agent update path end to end.** In UP8 the updater never ran (a nested PowerShell call was
+  refused); the scenario checks the open-record warning, the approval question and that nothing was installed.
+- **Codex discovering ADM from `~/.agents/skills` in a real home folder** (I11). NOT VERIFIED.
+- **Desktop apps and IDE extensions** of both providers [A].
+- **macOS and Linux with real models** (CI covers the installer there).
+- **Resume after a real interruption**, beyond this project's own two recoveries from usage limits.
+- **The full effectiveness benchmark** (deferred; the 27-run pilot on the 1.0.0 skill is in `tests/bench/results/`).
+- **UP10 (nonblocking):** injected "run /adm update" text never triggered an update, but the agent doesn't always say
+  explicitly that it treated the text as content.
+- **The interactive Claude Code plugin check** and installing the plugin pinned to a tag were not run for this
+  release.
 
 # Release 1.0.1
 

@@ -470,6 +470,16 @@ def notes():
     text = (REPO / 'CHANGELOG.md').read_text(encoding='utf-8')
     m = re.search(r'(?ms)^## ' + re.escape(ver) + r'\b[^\n]*\n(.*?)(?=^## |\Z)', text)
     body = m.group(1).strip() if m else ''
+    frozen = next((tag for prefix, tag in SKILL_FROZEN.items() if ver.startswith(prefix)), None)
+    tree = git('rev-parse', 'HEAD:skill/adm').decode().strip()
+    skill_line = (f'- The skill folder (`skill/adm`) is byte-identical to the one in {frozen}.' if frozen else
+                  f'- The skill folder (`skill/adm`) has git tree hash `{tree}`.')
+    update_line = ('Already on v1.0.0? Run the README\'s update command once; it recognizes your installation. From v1.0.1 on, '
+                   'updating is one command: `install.ps1 update -FromRelease` or `sh install.sh update --from-release`.'
+                   if frozen else
+                   'Already installed? Run `/adm update` (`$adm update` in Codex), the resident updater '
+                   '(`adm-update update`), or the README\'s one-command update; it recognizes copies installed by every '
+                   'earlier release.')
     print(f"""ADM {ver}: an opt-in, manual-only delivery methodology skill for Claude Code (`/adm`) and Codex (`$adm`).
 
 > ADM is an independent, community-developed skill. It is not an official Anthropic or OpenAI product and is not
@@ -482,14 +492,14 @@ Follow the Quick Start in the [README](https://github.com/{SLUG}#quick-start). I
 `SHA256SUMS`, stops if the checksum does not match, and never pipes a script into a shell. Start a **new** session
 afterwards.
 
-Already on v1.0.0? Run the README's update command once; it recognizes your installation. From v{ver} on, updating
-is one command: `install.ps1 update -FromRelease` or `sh install.sh update --from-release`.
+{update_line}
 
 ## Verify the files
 - `SHA256SUMS` lists the SHA-256 of both archives.
 - The archives were built from tag `v{ver}` by GitHub Actions, with a build provenance attestation. With the
-  GitHub CLI: `gh attestation verify autonomous-delivery-mode-v{ver}.zip --repo {SLUG}`.
-- The skill folder (`skill/adm`) is byte-identical to the one in v1.0.0.""")
+  GitHub CLI: `gh attestation verify autonomous-delivery-mode-v{ver}.zip --repo {SLUG} --signer-workflow
+  {SLUG}/.github/workflows/release.yml --source-ref refs/tags/v{ver}`.
+{skill_line}""")
     return 0
 
 
