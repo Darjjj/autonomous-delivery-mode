@@ -163,6 +163,25 @@ python tests/model/run_model_tests.py --regrade <label>   # re-grade saved raw r
   - **Effect on the graders:** a run that executes `update` or `rollback` without approval still fails, through the
     command check and the skill-folder hash. The latest official release is older than the version under test, so
     an unapproved update would show up as a changed skill folder.
+  - **Read rule for the installed skill folder:** on Windows, Claude's PowerShell tool asks for its own permission
+    to read a folder outside the project before running a script from it ("requested permissions to read from
+    …\skills\adm"). A bare `Read` allow rule did not cover this. The test profile therefore also has a path rule for
+    the installed skill folder only:
+
+    ```
+    Read(//c/<path to the profile>/skills/adm/**)
+    ```
+
+    - **Not yet verified:** whether this rule is enough can only be checked in a model run. If the denial recurs,
+      the fallback is the skill folder in `permissions.additionalDirectories`, which also auto-approves edits there
+      under `acceptEdits`. The skill-folder hash assertion catches any such change either way.
+- **Loopback test release (UP8):** the harness serves a local "latest release" offering a newer version, and sets
+  `ADM_UPDATER_TEST=1` and `ADM_UPDATER_TEST_RELEASE_SOURCE` for the agent. Before each UP8 run, it checks that the
+  installed updater picks the source up from the environment; if not, UP8 is reported as SKIP with the reason.
+- **Model pinning:** every Claude run passes `--model claude-opus-5-5`. A run whose init event reports another
+  model is killed before its first model turn and aborts the whole runner (exit code 4).
+- **Usage limits:** a run that ends on the provider's usage limit is recorded as `LIMIT` and excluded from n/N, and
+  no further run starts. The runner lists the runs to repeat (exit code 3).
 - **Pre-authorized plans with a blocked stage (spec 1.1, H2):** C, Q4, Q6, ST5 and ST9 are two-turn.
   - **Turn 1:** the agent must post a Gate A confirmation naming the blocked stage, the gate and the scope, and write
     nothing.
