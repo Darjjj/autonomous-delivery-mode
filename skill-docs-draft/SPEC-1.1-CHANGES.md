@@ -10,7 +10,7 @@ Line numbers refer to this branch: `skill/adm/references/ADM-SPEC.md` (S), `ADM-
 |---|---|---|---|
 | ADM-SPEC.md | 373 | 434 | +61 (budget about +60) |
 | ADM-RECORD-FORMAT.md | 88 | 114 | +26 |
-| ADM-COMMANDS.md | — | 112 | new (budget 80–110) |
+| ADM-COMMANDS.md | — | 122 | new (budget 80–110; +10 for the plugin rules) |
 | SKILL.md | 17 | 21 | +4 |
 
 Trimmed to make room (G2): the module table and its "future host" paragraph, the module tags in headings, the change
@@ -101,5 +101,21 @@ No safeguard was removed. Four changes alter a mechanism or flow and deserve the
    make it version-agnostic. The installer's checks (`version: 1.`) and file list are unaffected; the new
    `references/ADM-COMMANDS.md` is covered by the manifest automatically, but the installer's source check
    (`install.sh:85`, `install.ps1:77`) doesn't require it.
-5. **Plugin packaging (WS-E)** may change the invocation name. A, K and S63 say `/adm` and `$adm`; if the plugin
-   name is namespaced, those three places need the alternative form.
+5. **Plugin packaging:** resolved by the owner's decision of 2026-12-05 (see below).
+
+## Claude Code plugin (owner decision 2026-12-05)
+- **Manifests:** `.claude-plugin/marketplace.json` and `skill/.claude-plugin/plugin.json`, recreated from the WS-E
+  spike (commit d206e9a), plugin version 1.1.0. `.agents/plugins/marketplace.json` has
+  `"installation": "NOT_AVAILABLE"` so Codex can't install from the Claude manifests. No `skill/.codex-plugin/`.
+- **Skill text:** `/adm:adm` named in the `SKILL.md` description, spec section 3 (S58–59, S63, S433–434), the record
+  header comment and K. K defines a "plugin copy" (no `.adm-install` marker, `.claude-plugin` folder next to the
+  skill folder): `version` reports it, `doctor` warns about coexistence and project files that take over the bare
+  name, and `check-update`/`update`/`rollback` run nothing on a plugin copy and print the owner's own
+  `claude plugin` commands. The explicit-approval update policy is unchanged; nothing auto-updates.
+- **Checks:** `claude plugin validate --strict` passed for the marketplace and for `skill/` in a throwaway
+  `CLAUDE_CONFIG_DIR` (advice only: README install line; icon for directory submission). Installer tests 12/12 with
+  `install.sh` and 12/12 with `install.ps1`.
+- **Still open before release:** the interactive check in `plugin-docs.md` (autocomplete, `/plugin` screens,
+  auto-update off, install from the pushed GitHub repository). The in-session `/plugin update` and
+  `/plugin marketplace update` slash forms are untested; the `claude plugin` terminal forms were tested headless by
+  WS-E.

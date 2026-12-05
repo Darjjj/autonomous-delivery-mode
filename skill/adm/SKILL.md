@@ -1,6 +1,6 @@
 ---
 name: adm
-description: "Autonomous Delivery Mode (ADM): opt-in, manually invoked development methodology for one explicitly named task or milestone (/adm in Claude Code, $adm in Codex). Never use it unless the user invoked it explicitly."
+description: "Autonomous Delivery Mode (ADM): opt-in, manually invoked development methodology for one explicitly named task or milestone (/adm in Claude Code, /adm:adm for the Claude Code plugin, $adm in Codex). Never use it unless the user invoked it explicitly."
 disable-model-invocation: true
 ---
 # ADM adapter v1.1.0 (shared by Claude Code and Codex)

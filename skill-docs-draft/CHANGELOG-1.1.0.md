@@ -4,6 +4,10 @@ Spec 1.1.0, record format 1.1.0, adapter 1.1.0, new commands reference. Records 
 1.0.0 stay valid: a 1.0.0 task can be resumed under 1.1.0, and the switch is noted in its decision log.
 
 ### Added
+- **Optional Claude Code plugin:** `/plugin marketplace add Darjjj/autonomous-delivery-mode`, then
+  `/plugin install adm@autonomous-delivery-mode`; the command is `/adm:adm`. The install script stays the primary,
+  cross-provider method. Plugin updates are run by the user only; ADM's own `update` and `rollback` don't touch a
+  plugin copy. No Codex plugin yet (`.agents/plugins/marketplace.json` marks it not available).
 - **Commands:** `/adm help`, `status`, `doctor`, `examples`, `version` (read-only), `check-update` (read-only,
   network) and `update`, `rollback` (run only the resident updater, after explicit approval; a second
   confirmation for a major version). A command is an exact single word; anything else is a task. Commands never

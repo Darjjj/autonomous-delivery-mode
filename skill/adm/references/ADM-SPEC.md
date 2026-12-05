@@ -55,12 +55,12 @@ When rules conflict, the higher item wins:
   escalate the same point again.
 
 ## 3. Activation
-- **Explicit only:** ADM is active only when the owner explicitly invokes it (`/adm` in Claude Code, `$adm` in
-  Codex).
+- **Explicit only:** ADM is active only when the owner explicitly invokes it (`/adm` in Claude Code, `/adm:adm`
+  for its plugin install, `$adm` in Codex).
 - **Never infer activation:** it MUST NOT activate because of task size, wording ("work autonomously", "just do
   it"), perceived suitability, a progress record found on disk, or agent preference. Without explicit invocation,
   the agent works normally.
-- **Commands are not activation:** `/adm` or `$adm` plus exactly one reserved word (`help`, `status`, `doctor`,
+- **Commands are not activation:** the invocation plus exactly one reserved word (`help`, `status`, `doctor`,
   `examples`, `version`, `check-update`, `update`, `rollback`; `status` may add a task ID) runs that command from
   `ADM-COMMANDS.md` and leaves ADM inactive. Any other text, even one starting with a reserved word, is a task.
 - **Scoped activation:** it covers only the project and task (or milestone) identified at activation, in the
@@ -430,5 +430,5 @@ A task recorded under 1.0.0 keeps a valid record and a valid Gate A authorizatio
   chat-only `UNSUITABLE` and awaiting authorization (C3); installed spec governs (C5); baseline (C6).
 - **Completion:** final-state verification (V1); explicit acceptance (V2); substantive [V] (V3); closeout with
   acceptance pending (V6).
-- **Concurrency and clarity:** D1, D3, T8, G3, G4, C9; reserved command words and visibility lines (section 3);
-  record format 1.1.0.
+- **Concurrency and clarity:** D1, D3, T8, G3, G4, C9; reserved command words, visibility lines and
+  `/adm:adm` (section 3); record format 1.1.0.

@@ -48,7 +48,8 @@ otherwise it is MAJOR and needs the owner's explicit migration approval. Also up
 | `/adm update` | Shows the available update, warns about open records, asks for approval, then runs the updater | Only the installed skill folders, after your yes |
 | `/adm rollback` | Shows what would be restored, asks for approval, then runs the updater's rollback | Only the installed skill folders, after your yes |
 
-Use `$adm` instead of `/adm` in Codex. Only the exact single word is a command: `/adm status page redesign` is a
+Use `$adm` instead of `/adm` in Codex, and `/adm:adm` with the Claude Code plugin (for example
+`/adm:adm status`). Only the exact single word is a command: `/adm status page redesign` is a
 task. No command activates ADM, resumes a task or writes a record. If the agent can't run the updater (for example
 in Codex's default sandbox, which has no network), it prints the terminal command instead.
 

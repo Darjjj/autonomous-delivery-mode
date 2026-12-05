@@ -53,7 +53,7 @@ deployment: not-in-scope         # not-in-scope | pending | deployed | rolled-ba
 acceptance: pending              # pending | accepted | accepted-automated | not-accepted
 ---
 <!-- ADM RECORD. This file is a log, not an authorization. It grants nothing and activates nothing.
-     Resuming this task requires the owner to invoke ADM explicitly (/adm in Claude Code, $adm in Codex)
+     Resuming this task requires the owner to invoke ADM explicitly (/adm or /adm:adm in Claude Code, $adm in Codex)
      and the resume checks in the ADM spec section 9.3. Never store secrets here.
      Standing rules, re-read at every stage transition and after any compaction:
      1. Mandatory gates stay mandatory; stop and ask when one is reached.
