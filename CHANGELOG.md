@@ -17,8 +17,8 @@ Spec 1.1.0, record format 1.1.0, adapter 1.1.0, new commands reference. Records 
 - **Resident updater:** the installer is now part of the skill (`tools/adm-update.sh`, `tools/adm-update.ps1`),
   covered by the install marker. Actions `version`, `check-update`, `update` (the latest release, or `--from-zip`)
   and `rollback`, with the same verification as 1.0.1 (SHA256SUMS, required attestation when `gh` can check, the
-  release treated as data). It replaces its own folder safely (atomic swap; the shell version runs from a temporary
-  copy), and the copy kept for rollback carries its own updater. `install.sh` and `install.ps1` run it for their
+  release treated as data). It can replace its own folder (two renames with recovery; the shell version runs from a
+  temporary copy), and the copy kept for rollback carries its own updater. `install.sh` and `install.ps1` run it for their
   release folder. Copies installed by 1.0.0 and 1.0.1 update to 1.1.0 with one command.
 - **Commands:** `/adm help`, `status`, `doctor`, `examples`, `version` (read-only), `check-update` (read-only,
   network) and `update`, `rollback` (run only the resident updater, after explicit approval; a second
@@ -77,9 +77,10 @@ behavior and existing progress records are unchanged.
     `--allow-major` / `-AllowMajor`. The previous version is kept (two per provider) for `rollback`.
   - Copies installed by 1.0.0 are recognized, so upgrading is one command.
 - **Installer fixes:**
-  - Updates are atomic: the new copy is staged next to the skills folder (never inside it, so no second `adm`
-    skill can appear) and swapped in by rename. A failure leaves the previous copy installed; an interrupted swap
-    is repaired by the next run.
+  - Updates are staged: the new copy is prepared next to the skills folder (never inside it, so no second `adm`
+    skill can appear) and swapped in with two renames. If the second rename fails, the first is undone; an
+    interrupted swap is repaired by the next run. (Earlier wording called this atomic; it is two renames with
+    recovery.)
   - `install.sh`: a failed copy could still report success and write a marker for an incomplete folder (errexit is
     disabled inside functions called with `||`). Every step is now checked explicitly.
   - Backups made in the same second no longer merge into one folder (shell installer: data loss; PowerShell: the

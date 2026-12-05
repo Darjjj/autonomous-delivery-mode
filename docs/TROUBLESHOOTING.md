@@ -151,6 +151,12 @@ Run the updater kept with the previous version:
 Any updater copy (the other provider's, a kept one, or `install.sh` / `install.ps1` from a release folder) also puts
 the moved-aside copy back when it starts.
 
+## Another installer or updater run is working
+The installer and the resident updater take a lock folder next to the skills folder (for example
+`~/.claude/.adm-lock-claude`) while they change a copy. If a second run starts meanwhile, it refuses and changes
+nothing. Wait for the first run to finish. If no run is active (for example after a crash), remove the lock folder;
+a lock older than an hour is removed automatically by the next run.
+
 ## A tool keeps copying skills between providers
 Some setups sync `~/.claude/skills` into Codex's skills folder. A synced copy has the installer's marker but sits
 in a second location, so Codex may list `adm` twice. `verify` warns about it. Keep one copy per provider.

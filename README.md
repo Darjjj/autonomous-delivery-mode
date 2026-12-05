@@ -139,7 +139,8 @@ can't run it (for example in Codex's default sandbox), it prints the terminal co
 (For Codex the copy is in `~/.agents/skills/adm`; either copy's updater updates both.) An update downloads the
 latest stable release from this repository only, checks it against `SHA256SUMS`, and, when the GitHub CLI (`gh`) is
 installed and signed in, requires a valid GitHub build attestation (it says so plainly when it can't check). It then
-swaps the new version in atomically and keeps the previous version for `rollback`. It never runs the downloaded
+swaps the new version in with two renames (undone if the second fails; an interrupted swap is repaired by the next
+run) and keeps the previous version for `rollback`. It never runs the downloaded
 scripts, it refuses to overwrite files you edited, and a new major version needs `--allow-major` / `-AllowMajor`.
 Details: [docs/INSTALL.md](docs/INSTALL.md#update).
 

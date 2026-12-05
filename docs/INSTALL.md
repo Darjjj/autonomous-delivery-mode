@@ -76,9 +76,11 @@ documented to read the same personal skills folders as their CLIs. Releases were
 - **Refuses** if an `adm` skill that it did not install already exists there. That skill is left untouched. With
   `-Force` / `--force` it backs that folder up to `~/.adm-backups/<time>-<provider>/` first, then installs.
 - **Refuses** if the `adm` folder is a symbolic link or junction: it never writes or deletes through links.
-- **Installs atomically:** the new copy is prepared and checked next to the skills folder (for example
-  `~/.claude/.adm-staging-<time>`, which no provider scans), then swapped in with a rename. If anything fails, the
-  previous copy stays installed. If the process is killed mid-swap, the next run puts the previous copy back.
+- **Swaps with recovery:** the new copy is prepared and checked next to the skills folder (for example
+  `~/.claude/.adm-staging-<time>`, which no provider scans), then swapped in with two renames on the same file
+  system: the installed folder is moved aside, then the new copy is moved into its place. If the second rename fails,
+  the first is undone. If the process is killed between the two, the skill folder is briefly missing; the next run
+  (or `rollback`) puts the previous copy back. A lock folder (`.adm-lock-<provider>`) keeps two runs apart.
 
 ### Manual install (no script)
 Copy the folder `skill/adm` to the locations in the table above, so that you end up with, for example,
@@ -118,8 +120,9 @@ release; `--from-zip FILE` for an archive you downloaded), `rollback` (`--dry-ru
 | Update to the latest release | `... adm-update.ps1 update` | `sh ~/.claude/skills/adm/tools/adm-update.sh update` |
 | Undo the last update | `... adm-update.ps1 rollback` | `sh ~/.claude/skills/adm/tools/adm-update.sh rollback` |
 
-The updater replaces its own folder safely: the shell version runs from a temporary copy of itself, the swap is a
-single rename, and if anything fails the previous folder (with its updater) stays in place. The previous version is
+The updater can replace its own folder: the shell version runs from a temporary copy of itself, and the swap is the
+same pair of renames with recovery. If anything fails before the swap, the previous folder (with its updater) stays
+in place. The previous version is
 kept in `~/.adm-backups/previous/`, together with its updater, so `rollback` keeps working even if an update was
 interrupted ([TROUBLESHOOTING.md](TROUBLESHOOTING.md#the-resident-updater-is-missing-after-an-interrupted-update)).
 
