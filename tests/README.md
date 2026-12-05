@@ -62,5 +62,9 @@ python tests/model/run_model_tests.py codex --profile /tmp/adm-codex
 - **Headless permissions:** non-interactive runs need permissions configured in the isolated profile, for example
   a Claude `settings.json` with `"defaultMode": "acceptEdits"` and allow rules for `Read`, `Bash(python *)` and
   `Bash(git *)`.
+- **Codex on Windows:** a fresh `CODEX_HOME` may need `[windows] sandbox = "elevated"` in its `config.toml`.
+  Otherwise the sandbox blocks every read (ADM then stops safely, which is all you'll test).
+- **Codex home folder:** on Windows, Codex finds `~/.agents/skills` through the operating system, not `HOME`, so
+  the isolated test uses `--codex-legacy` inside `CODEX_HOME`.
 - **Results:** JSON files in `tests/results/` (gitignored; they contain local paths).
 - **Afterwards:** sign out of the isolated profiles and delete them.

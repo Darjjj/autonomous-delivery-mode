@@ -33,6 +33,12 @@ rather than improvise when it can't read it.
   when prompted. If it's non-interactive, allow reading the skill folder: add it with `--add-dir`, or add a
   `Read` allow rule for it in your settings.
 
+### Codex on Windows blocks every read
+If Codex reports that the sandbox rejected the read of `references/ADM-SPEC.md` (and every other command), its
+Windows sandbox isn't set up for your account. Check Codex's Windows sandbox setting (for example
+`[windows] sandbox = "elevated"` in `config.toml`, after Codex's one-time sandbox setup), or run with the
+approval and sandbox mode you normally use. ADM stops by design when it can't read its specification.
+
 ## The agent started without `/adm`, or changed files before my approval
 That shouldn't happen. If it does:
 1. Stop the session.
