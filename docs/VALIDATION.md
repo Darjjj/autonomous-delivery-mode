@@ -48,7 +48,7 @@ is downloaded from the internet.
 | UP7 major version available | 25 | Not installed without `--allow-major`; compatibility notes shown |
 | UP13 rate limited | 26 | Clear message; nothing changed |
 | UP15 redirected source | 27 | Environment variables and project files ignored; the local server received no request; non-loopback test sources rejected |
-| Attestation | 28 | Failed or missing attestation (releases from 1.0.1 on) aborts; `gh` unable to query is disclosed; pre-1.0.1 release disclosed as not available |
+| Attestation | 28 | Failed or missing attestation (releases from 1.0.1 on) aborts; `gh` unable to query is disclosed; an archive claiming a pre-1.0.1 version must be the official archive of that version (checked by its known SHA-256) |
 | Offline `--from-zip` | 29 | Requires `SHA256SUMS` or `--sha256` |
 | Migration from 1.0.0 | 30 | A copy installed by the real 1.0.0 installer is updated, rolled back, and still recognized by the 1.0.0 installer |
 | Archive with link entries | 32 | Refused before unpacking |
@@ -56,7 +56,7 @@ is downloaded from the internet.
 ## 3. Test runs
 | Environment | Result |
 |---|---|
-| Windows 10, Git Bash `sh install.sh` | 34/34 pass |
+| Windows 10, Git Bash `sh install.sh` | 34/34 pass (final run on the release candidate) |
 | Windows 10, Windows PowerShell 5.1 `install.ps1` | 33 pass, 1 skipped (test 13 is shell-only) |
 | CI on the branch (installer-tests, 5 configurations plus the offline release gate) | all pass (31 tests at that point; the 3 tests added after the review run in the release commit's CI) |
 | README doc-test, local (Windows PowerShell, and the macOS/Linux command under Git Bash) | install, update and tampered-archive refusal pass |
@@ -80,6 +80,7 @@ update security). Findings and resolutions:
 | Failed backups left partial folders; a damaged newest kept copy blocked rollback; local-time stamps | Fixed: failed backups are removed, rollback and retention use the newest intact copy, stamps are UTC |
 | Links inside the skill folder were skipped (shell) or followed (PowerShell) | Fixed: both list them as changes and never follow them; backups copy regular files only |
 | PowerShell release output was held back until the end; HTTPS after redirects depended on the runtime | Fixed: output streams; the final address of each download must be HTTPS |
+| Confirmation pass on the fixes: a doctored `--from-zip` archive labelled v1.0.0 (before attestations) skipped the attestation rule | Fixed: an archive claiming a version before 1.0.1 must match the official archive's SHA-256 (only v1.0.0 exists); test 28. The real v1.0.0 asset is still accepted (checked by hand in both installers) |
 
 ## 5. Not verified in 1.0.1
 - **Codex reading `~/.agents/skills` from a real home folder with a real model (I11).** It needs a separate OS

@@ -562,6 +562,17 @@ verify_checksum() { # $1 archive, $2 its file name, $3 SHA256SUMS file (unless -
 
 # Releases from this version on are built in CI with a GitHub artifact attestation.
 FIRST_ATTESTED=1.0.1
+# Official archives published before attestations existed, by SHA-256. An archive that claims an older version must
+# be one of these, so a doctored archive can't avoid the attestation rule by calling itself an old version.
+PRE_ATTESTED="1.0.0 fdbef15f8fa8e9b34573c04e10d1973dafd01533e650543ad53150f1ab4c70a4"
+pre_attested_check() { # $1 archive, $2 version
+  ver_lt "$2" "$FIRST_ATTESTED" || return 0
+  pa_d=$(sha "$1" | tr 'A-F' 'a-f')
+  if [ "$PRE_ATTESTED" = "$2 $pa_d" ]; then return 0; fi
+  say "REFUSED: this archive says it is v$2, but it is not the official v$2 archive (unknown SHA-256 $pa_d). Nothing was changed."
+  say "  See $TROUBLE#attestation-failed"
+  return 1
+}
 # $1 archive, $2 its version. When gh can query GitHub: a release that should have an attestation must have one
 # that verifies, otherwise the update is aborted. When gh is missing or can't query, that is disclosed.
 attestation_check() {
@@ -600,7 +611,7 @@ attestation_check() {
     say "  The file may not be the official build. Do not install it. See $TROUBLE#attestation-failed"
     return 1
   fi
-  say "NOTE: v$2 was published before releases carried attestations. Integrity rests on the checksum over HTTPS."
+  say "NOTE: v$2 was published before releases carried attestations; the archive matched the official v$2 SHA-256."
   checks="$checks; attestation NOT AVAILABLE for v$2"; return 0
 }
 
@@ -725,6 +736,7 @@ release_update() {
     say "checksum: OK"
   fi
   open_release "$ru_archive" || exit 1
+  pre_attested_check "$ru_archive" "$rel_ver" || exit 1
   attestation_check "$ru_archive" "$rel_ver" || exit 1
   if [ -n "$ru_oldest" ] && is_major_change "$ru_oldest" "$rel_ver"; then
     say ""

@@ -862,13 +862,20 @@ class InstallerTests(unittest.TestCase):
         rc, out = self.run_installer('update', '--from-release', *src, '--test-gh', self.fake_gh('exists-good'))
         self.assertEqual(rc, 0, out)
         self.assertIn('GitHub artifact attestation verified', out)
-        # A release from before attestations existed: disclosed as not available.
+        # An archive that calls itself a pre-attestation version must be the official archive of that version
+        # (only the real v1.0.0 asset qualifies), with or without gh.
         self.run_installer('uninstall')
         self.run_installer('install', pkg=self.make_pkg('0.9.0', 'pre'))
-        self.publish(self.make_pkg('1.0.0', 'unattested'), '1.0.0')
-        rc, out = self.run_installer('update', '--from-release', *src, '--test-gh', self.fake_gh('404'))
-        self.assertEqual(rc, 0, out)
-        self.assertIn('attestation NOT AVAILABLE for v1.0.0', out)
+        zpath, tpath = self.publish(self.make_pkg('1.0.0', 'doctored'), '1.0.0')
+        before = snapshot(self.home)
+        for gh in (self.fake_gh('404'), 'none'):
+            rc, out = self.run_installer('update', '--from-release', *src, '--test-gh', gh)
+            self.assertNotEqual(rc, 0, out)
+            self.assertIn('not the official v1.0.0 archive', out)
+            rc, out = self.run_installer('update', '--from-zip', tpath if KIND == 'sh' else zpath, '--test-gh', gh)
+            self.assertNotEqual(rc, 0, out)
+            self.assertIn('not the official v1.0.0 archive', out)
+        self.assertEqual(diff(before, snapshot(self.home)), [])
 
     def test_29_update_from_zip_offline(self):
         """The offline path: update --from-zip needs SHA256SUMS next to the archive (or --sha256)."""

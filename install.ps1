@@ -591,6 +591,18 @@ function Test-Checksum([string]$Archive, [string]$Name, [string]$Sums) { # sets 
 
 # Releases from this version on are built in CI with a GitHub artifact attestation.
 $FirstAttested = '1.0.1'
+# Official archives published before attestations existed, by SHA-256. An archive that claims an older version must
+# be one of these, so a doctored archive can't avoid the attestation rule by calling itself an old version.
+$PreAttested = @{ '1.0.0' = 'fdbef15f8fa8e9b34573c04e10d1973dafd01533e650543ad53150f1ab4c70a4' }
+function Test-PreAttested([string]$Archive, [string]$Ver) { # sets $script:PreOk
+  $script:PreOk = $true
+  if (-not (Test-VersionLower $Ver $FirstAttested)) { return }
+  $d = Get-Sha $Archive
+  if ($PreAttested[$Ver] -eq $d) { return }
+  Write-Output "REFUSED: this archive says it is v$Ver, but it is not the official v$Ver archive (unknown SHA-256 $d). Nothing was changed."
+  Write-Output "  See $Trouble#attestation-failed"
+  $script:PreOk = $false
+}
 # When gh can query GitHub: a release that should have an attestation must have one that verifies, otherwise the
 # update is aborted. When gh is missing or can't query, that is disclosed.
 function Test-Attestation([string]$Archive, [string]$Ver) {
@@ -631,7 +643,7 @@ function Test-Attestation([string]$Archive, [string]$Ver) {
     Write-Output "  The file may not be the official build. Do not install it. See $Trouble#attestation-failed"
     $script:AttOk = $false; return
   }
-  Write-Output "NOTE: v$Ver was published before releases carried attestations. Integrity rests on the checksum over HTTPS."
+  Write-Output "NOTE: v$Ver was published before releases carried attestations; the archive matched the official v$Ver SHA-256."
   $script:Checks += "; attestation NOT AVAILABLE for v$Ver"
 }
 
@@ -749,6 +761,7 @@ function Invoke-ReleaseUpdate {
       Write-Output 'checksum: OK'
     }
     Open-Release $archive $tmp; if (-not $script:OpenOk) { return 1 }
+    Test-PreAttested $archive $script:RelVer; if (-not $script:PreOk) { return 1 }
     Test-Attestation $archive $script:RelVer; if (-not $script:AttOk) { return 1 }
     $relVer = $script:RelVer; $root = $script:RelRoot
     if ($oldest -and (Test-MajorChange $oldest $relVer)) {
