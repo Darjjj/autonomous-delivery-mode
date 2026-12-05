@@ -1,0 +1,48 @@
+name: doc-test
+
+# Runs the README Quick Start commands literally on clean runners. On pushes the release assets are built from
+# the commit and served from 127.0.0.1 (the download address is the only change). Run it manually with
+# live=true after publishing to test the commands unchanged against the published release.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      live:
+        description: 'Run the README commands against the published release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  quickstart:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, shell: sh }
+          - { os: macos-latest, shell: zsh }
+          - { os: windows-latest, shell: powershell }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      ADM_DOCTEST_SHELL: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: README Quick Start with assets built from this commit
+        if: ${{ !inputs.live }}
+        shell: bash
+        run: |
+          python tests/release_check.py build --out dist
+          python tests/release_check.py doctest --assets dist
+      - name: README Quick Start against the published release
+        if: ${{ inputs.live }}
+        shell: bash
+        run: python tests/release_check.py doctest --live

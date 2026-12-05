@@ -1,10 +1,16 @@
 # Troubleshooting
 
-Start with `install.ps1 verify` (Windows) or `sh install.sh verify` (macOS/Linux). It checks:
+Start with `install.ps1 doctor` (Windows) or `sh install.sh doctor` (macOS/Linux). `doctor` is `verify` plus
+hints about your environment. It checks:
 - that each installed copy is complete and carries the manual-only flags;
-- whether it has local edits;
+- whether it has local edits, and which version and specification it has;
 - whether it matches the package you're running from;
-- whether a competing `adm` definition exists elsewhere.
+- whether a competing `adm` definition exists elsewhere;
+- whether an interrupted update left something behind, and whether a previous version is kept for `rollback`;
+- whether Claude Code and Codex have different versions.
+
+It also reminds you of the Codex-on-Windows sandbox note, the permission-mode note, and that open sessions keep the
+version they loaded.
 
 ## `/adm` is not recognized in Claude Code
 - **New session:** start one. Sessions that were already open may not see newly added skills.
@@ -52,12 +58,65 @@ the real boundary.
 ## Installer messages
 | Message | Meaning and fix |
 |---|---|
+| `REFUSED ...: ... is a symbolic link or junction` | See [The skill folder is a link](#the-skill-folder-is-a-link) |
+| `REFUSED ...: v... is a new MAJOR version` | See [Major version updates](#major-version-updates) |
+| `REFUSED: checksum mismatch` | See [Checksum mismatch](#checksum-mismatch) |
+| `ABORTED: ... attestation, but it did NOT verify` | See [Attestation failed](#attestation-failed) |
+| `ERROR: could not reach GitHub` / `rate limit` | See [Update cannot reach GitHub](#update-cannot-reach-github) |
+| `recovered ...: an interrupted update had moved the installed copy aside` | See [An update was interrupted](#an-update-was-interrupted) |
+| `WARNING ...: this is a DOWNGRADE` | You ran an older package's installer over a newer installation. It still installs; to go back to the version kept by the last update, use `rollback` instead |
 | `REFUSED ...: an 'adm' skill that this package did not install exists` | Another `adm` skill is there, perhaps one you copied by hand. Inspect it. `-Force` / `--force` backs it up to `~/.adm-backups/` and replaces it |
 | `REFUSED ...: the installed skill ... has local changes` | You (or a tool) edited the installed files. Save your changes, then `update -Force` / `update --force` (it backs them up first) |
 | `LEFT UNTOUCHED ...: was not installed by this package` | Uninstall only removes its own installs. Delete that folder by hand if you want it gone |
 | `No Claude Code or Codex configuration found` | Run your provider once (and sign in) so that `~/.claude` or `~/.codex` exists, or pass `-Claude` / `-Codex` |
 | `the package is incomplete or altered` | The downloaded folder is missing files or the manual-only flags were removed. Download the release again |
 | `WARNING: another 'adm' skill exists at ...` | There's a second copy in the other Codex location. Remove one so Codex doesn't list two |
+
+## Update refused: local changes
+The installed skill files differ from what the installer recorded, because you or a tool edited them. Nothing was
+changed. Keep a copy of your edits, then add `-Force` / `--force`: the edited folder is backed up to
+`~/.adm-backups/<time>-<provider>/adm` before the new version replaces it.
+
+## Refused: an adm skill that this package did not install
+Another `adm` skill sits where ADM would go, perhaps one you copied by hand or an older manual install. Inspect it.
+`-Force` / `--force` backs it up to `~/.adm-backups/` and replaces it.
+
+## The skill folder is a link
+`~/.claude/skills/adm` (or the Codex folder) is a symbolic link or junction, possibly pointing at a folder that no
+longer exists. The installer never writes or deletes through links, so it refuses even with `-Force`. Remove the
+link yourself (on Windows `rmdir <path>` removes a junction without touching its target; elsewhere `rm <path>`),
+then run the installer again. Copy the folder instead of linking it if you want to keep a copy elsewhere.
+
+## Major version updates
+A new major version (for example 1.x to 2.x) can change the rules for new tasks. The update shows the release's
+compatibility notes and changes nothing unless you add `-AllowMajor` / `--allow-major`. Finish or close running ADM
+tasks first; records keep the specification version that governs them.
+
+## Checksum mismatch
+The downloaded archive doesn't match `SHA256SUMS`: the download was corrupted, intercepted or tampered with. Nothing
+was installed. Delete the downloaded files and try again later or on another network. If it keeps happening with
+files from the official release page, report it privately ([SECURITY.md](../SECURITY.md)).
+
+## Attestation failed
+The release archive has a GitHub build attestation, but `gh attestation verify` rejected it. The update was
+aborted and nothing changed. Don't install that file; report it privately ([SECURITY.md](../SECURITY.md)). If
+instead the output says the attestation was **not checked** or **not available**, that isn't a failure: install the
+GitHub CLI and sign in (`gh auth login`) to have it checked, or rely on the checksum.
+
+## Update cannot reach GitHub
+`check-update` and `update --from-release` need HTTPS access to `api.github.com` and `github.com`.
+- **Offline, proxy or firewall:** nothing changed. On a connection that works, download
+  `autonomous-delivery-mode-v<version>.zip` (or `.tar.gz`) and `SHA256SUMS` from the release page into one folder,
+  then run `update -FromZip <file>` / `update --from-zip <file>`.
+- **Rate limit:** GitHub allows about 60 unauthenticated API requests an hour per network address. Wait and try
+  again, or use the offline path.
+- **macOS / Linux without curl:** install curl, or use the offline path.
+
+## An update was interrupted
+Updates stage the new version next to the skills folder (`.adm-staging-<time>` in `~/.claude`, `~/.agents` or
+`~/.codex`) and swap it in with a rename. If the process was killed mid-swap, the next `install`, `update`,
+`rollback` or `uninstall` puts the previous copy back and removes the staging folder; `doctor` shows any leftovers.
+You can also run `rollback` to restore the previous version from `~/.adm-backups/previous/`.
 
 ## Windows
 - **"running scripts is disabled on this system":** use the full command

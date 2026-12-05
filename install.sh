@@ -447,7 +447,7 @@ doctor_hints() {
     say "  - Claude Code has v$dh_v1 but Codex has v$dh_v2. Run update so both use the same version."
   fi
   case "$(uname -s 2>/dev/null)" in
-    MINGW*|MSYS*|CYGWIN*) say "  - Codex on Windows: its default sandbox can block reading skill files; if \$adm stops because it cannot read the specification, see $TROUBLE#codex-on-windows-cannot-read-the-specification." ;;
+    MINGW*|MSYS*|CYGWIN*) say "  - Codex on Windows: its default sandbox can block reading skill files; if \$adm stops because it cannot read the specification, see $TROUBLE#codex-on-windows-blocks-every-read." ;;
   esac
   say "  - ADM never changes permission modes. Avoid bypass modes (for example --dangerously-skip-permissions, or Codex's"
   say "    full-access/no-approval modes) with ADM: they remove the runtime safety net ADM relies on (docs/LIMITATIONS.md)."

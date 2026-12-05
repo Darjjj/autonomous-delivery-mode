@@ -11,6 +11,7 @@ the **portable edition**.
 | Section | Original (personal edition) | Portable edition |
 |---|---|---|
 | Frontmatter | Absolute file paths on the author's machine | `references/ADM-SPEC.md` in the installed skill folder; `edition: portable` |
+| Frontmatter, `owner` | "the repository owner (the person who invoked ADM)" | "the person who invoked ADM (the user directing the agent)". Whoever invokes ADM is the owner for that task, whether or not they own the repository |
 | Intro | Named the specific project ADM was derived from | "Distills lessons from a real multi-stage, agent-delivered project" |
 | Intro | Stated independence from two specific personal tools | Depends on no external service, MCP server, orchestration tool or repository access |
 | Modules | Example host: a specific personal orchestration tool | "A workflow profile in an orchestration tool" |

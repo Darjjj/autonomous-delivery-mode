@@ -11,6 +11,17 @@ Read this before relying on ADM. It's a methodology the agent follows, not a sec
   these and never relaxes them. Keep them configured as you would without ADM.
 - **Gate A is a convention.** The agent is told to make no project changes before your approval, but your tool
   permissions decide what it can actually do. Use review-before-edit modes if you need a hard guarantee.
+- **Don't combine ADM with bypass modes.** Modes that skip approval prompts or the sandbox (for example Claude Code's
+  `--dangerously-skip-permissions` or `bypassPermissions`, or Codex's full-access, no-approval settings) remove the
+  enforcement ADM relies on. ADM never asks for them and never changes permission settings, but it can't stop an
+  agent that already has them.
+
+## Untrusted repositories
+ADM ranks your instructions and the project's instruction files (`CLAUDE.md`, `AGENTS.md`) above its own defaults,
+because project rules usually restrict. Specification 1.0 has no rule that project files may only restrict, so a
+repository you didn't write could contain text that claims to approve actions on your behalf. Before using ADM in
+a third-party or cloned repository, read its instruction files, and keep your normal permission prompts. A
+restrict-only rule is planned for specification 1.1.
 
 ## What is enforced by the provider
 - **Manual-only activation** relies on each provider's skill metadata:
@@ -29,6 +40,10 @@ Read this before relying on ADM. It's a methodology the agent follows, not a sec
 - **No locking or concurrency control:** two sessions working on the same task at once can conflict.
 - **Plain files:** records live in your project. They're readable by anyone with access to the project, and they
   aren't encrypted.
+- **Records can end up in shared commits.** A record contains your task description, the plan, your decisions and
+  the project's absolute path on your machine. If the project is shared, decide whether records belong in it. To
+  keep them local, add `.adm/` to `.git/info/exclude` (only on your machine) or to `.gitignore`. Secrets are never
+  supposed to be written to records, but review a record before you commit it.
 
 ## No tooling of its own
 - ADM has no test runner, deployment tool, backup system, rollback mechanism or report publisher. It asks the
@@ -43,9 +58,13 @@ Read this before relying on ADM. It's a methodology the agent follows, not a sec
 - **Reading cost:** each invocation reads the full specification (about 370 lines), which uses context and tokens.
 - **No guarantee of autonomy:** ADM aims to keep your involvement low. The agent will still stop for
   credentials, gates, scope changes and decisions it isn't allowed to make. That's by design.
+- **The central benefit is not yet measured.** ADM is meant to need less of your time than ordinary prompting at the
+  same quality. No controlled comparison has been run yet; the release validation covers installation, activation,
+  boundaries and plan approval, not efficiency. A benchmark is planned.
 
 ## Compatibility and testing
-- **Tested versions:** Claude Code 2.1 and Codex CLI 0.172 on Windows, with real-model runs. The installers were
+- **Tested versions:** Claude Code 2.1 and Codex CLI 0.172 on Windows, with real-model runs for v1.0.0 (one run
+  per scenario and provider; see [VALIDATION.md](VALIDATION.md)). The installers were
   also tested on Windows, macOS and Linux in CI, without model calls. See [VALIDATION.md](VALIDATION.md) for what
   was verified and how.
 - **Not separately tested:** the desktop apps and IDE extensions. They're documented to use the same skills

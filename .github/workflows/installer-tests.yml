@@ -1,6 +1,7 @@
 name: installer-tests
 
-# Installer tests only: throwaway home folders, no model calls, no secrets, no network use by the code under test.
+# Installer tests: throwaway home folders, no model calls, no secrets. The update tests use a local release source
+# on 127.0.0.1; the code under test downloads nothing from the internet.
 on:
   push:
   pull_request:
@@ -21,11 +22,12 @@ jobs:
           - { os: windows-latest, installer: pwsh }
           - { os: windows-latest, installer: sh }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0   # the migration test installs with the v1.0.0 installer from the tag
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -34,3 +36,21 @@ jobs:
         env:
           ADM_INSTALLER: ${{ matrix.installer }}
         run: python tests/test_install.py
+
+  release-gate-offline:
+    # The parts of the release gate that need no GitHub CLI: versions, frozen skill folder, privacy and secret
+    # patterns in files, history and archives. The full gate (with CI status and logs) runs before publishing.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build release assets and run the offline release checks
+        run: |
+          python tests/release_check.py build --out dist
+          python tests/release_check.py check --offline --assets dist --private-patterns none

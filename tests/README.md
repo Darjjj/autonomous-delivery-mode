@@ -2,7 +2,9 @@
 
 ## 1. Installer tests (automated, no model calls)
 `tests/test_install.py` runs the real installer against throwaway home folders. It hashes every file before and
-after to prove which files changed. The 12 tests cover:
+after to prove which files changed. The update tests use a local release source on 127.0.0.1 (the installer's
+test-only `--test-release-source` / `-TestReleaseSource` parameter, which accepts loopback addresses only), so
+nothing is downloaded from the internet. The 31 tests cover:
 
 | # | Behavior |
 |---|---|
@@ -18,6 +20,31 @@ after to prove which files changed. The 12 tests cover:
 | 10 | The installed skill is self-contained; it still works with the package deleted and has no outside references |
 | 11 | The manual-only flags and spec version are present in the package |
 | 12 | An altered package (manual-only flag removed) is refused |
+| 13 | I8: a failed copy never reports success or writes a marker (`install.sh`) |
+| 14 | I5: two `--force` backups in the same second never merge |
+| 15 | I4: a relative home folder works and records absolute paths |
+| 16 | I2: a dangling link where the skill folder belongs is refused, never written through |
+| 17 | I6: links (as the skill folder or inside it) never cause deletion outside the skill folder |
+| 18 | I3: `install.sh` uses no `eval` |
+| 19 | I7: installing an older package warns about the downgrade |
+| 20 | I1 / UP3: an interrupted update never exposes a second `adm` skill and is repaired or rolled back |
+| 21 | UP4: `check-update`, `update --from-release`, then `rollback` restores the previous version byte for byte |
+| 22 | UP2: a tampered archive (checksum mismatch) is refused before anything is staged |
+| 23 | UP5: an edited installation is not updated; `--force` keeps a backup |
+| 24 | UP6: with both providers installed, a failed Codex swap restores only Codex |
+| 25 | UP7: a new major version needs `--allow-major` and shows its compatibility notes |
+| 26 | UP1 / UP13: offline, rate-limited and pre-release sources give clear messages and change nothing |
+| 27 | UP15: environment variables and project files can't redirect the release source |
+| 28 | A failed attestation aborts the update; an unavailable one is disclosed |
+| 29 | The offline path (`update --from-zip`) requires `SHA256SUMS` or `--sha256` |
+| 30 | A copy installed by the real v1.0.0 installer is updated, rolled back and still recognized by v1.0.0 |
+| 31 | `doctor` gives hints; updates keep two previous versions per provider |
+
+`ADM_INSTALLER_DIR=<folder>` runs the same tests against the installers in another folder, for example the v1.0.0
+installers, to show that a regression test fails before its fix.
+
+`tests/release_check.py` builds the release assets, runs the release gate, and runs the README Quick Start as a
+doc-test; see [docs/RELEASING.md](../docs/RELEASING.md).
 
 To run them:
 ```

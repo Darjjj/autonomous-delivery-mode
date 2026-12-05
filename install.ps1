@@ -461,7 +461,7 @@ function Show-DoctorHints {
   $v1 = if ((Test-Entry $ClaudeT) -and (Test-Ours $ClaudeT)) { Get-MarkerVersion $ClaudeT } else { '' }
   $v2 = if ((Test-Entry $CodexT) -and (Test-Ours $CodexT)) { Get-MarkerVersion $CodexT } else { '' }
   if ($v1 -and $v2 -and $v1 -ne $v2) { Write-Output "  - Claude Code has v$v1 but Codex has v$v2. Run update so both use the same version." }
-  Write-Output "  - Codex on Windows: its default sandbox can block reading skill files; if `$adm stops because it cannot read the specification, see $Trouble#codex-on-windows-cannot-read-the-specification."
+  Write-Output "  - Codex on Windows: its default sandbox can block reading skill files; if `$adm stops because it cannot read the specification, see $Trouble#codex-on-windows-blocks-every-read."
   Write-Output '  - ADM never changes permission modes. Avoid bypass modes (for example --dangerously-skip-permissions, or Codex''s'
   Write-Output '    full-access/no-approval modes) with ADM: they remove the runtime safety net ADM relies on (docs\LIMITATIONS.md).'
   Write-Output '  - After installing or updating, start a NEW session: open sessions keep the version they loaded.'

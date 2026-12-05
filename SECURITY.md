@@ -31,7 +31,10 @@ fix or a documented mitigation in a new release when the issue is confirmed. The
 Only the latest release receives fixes.
 
 ## Design notes relevant to security
-- No network access, telemetry, auto-update or background processes.
+- No telemetry, auto-update or background processes. The skill itself never uses the network. The installer uses
+  it only when you run `check-update` or `update --from-release`, and only to reach this repository's releases on
+  GitHub over HTTPS; downloads are checked against `SHA256SUMS` (and the build attestation when the GitHub CLI is
+  available) and are never executed.
 - The installer writes only to the skills folders it manages, and verifies a checksum manifest before it updates
   or removes anything.
 - The spec forbids storing credentials, tokens, keys, approval codes or sensitive personal data in records.

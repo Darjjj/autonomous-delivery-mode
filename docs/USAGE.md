@@ -130,6 +130,19 @@ Do not use ADM in this repository.
 If someone invokes ADM there anyway, the agent explains and stops. Your instructions, project rules and tool
 permissions always rank above ADM.
 
+## ADM only starts with /adm or $adm
+Writing "use ADM", "autonomous delivery mode" or similar in a normal message does **not** start ADM, and the agent
+won't tell you it skipped it: both providers hide manual-only skills from the model until you invoke them, so the
+model doesn't know ADM exists. That's what keeps ADM from ever starting on its own. Type `/adm <task>` (Claude Code)
+or `$adm <task>` (Codex).
+
+If you'd like a reminder when you forget, you can add a line like this to your own global instructions (your
+`CLAUDE.md` or `AGENTS.md`, not the project's):
+```
+If I mention ADM or autonomous delivery mode without typing /adm or $adm, ask whether I meant to invoke it.
+```
+This is your own configuration, not part of ADM. It only produces a question; it never starts ADM for you.
+
 ## When not to use ADM
 Work normally (without ADM) when:
 - the architecture is still undecided;
