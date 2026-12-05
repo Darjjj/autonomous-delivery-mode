@@ -1,0 +1,12 @@
+{
+  "name": "autonomous-delivery-mode",
+  "owner": { "name": "Darjjj" },
+  "description": "Autonomous Delivery Mode (ADM): opt-in, manual-only delivery methodology.",
+  "plugins": [
+    {
+      "name": "adm",
+      "source": "./skill",
+      "description": "Opt-in, manually invoked development methodology for one explicitly named task."
+    }
+  ]
+}

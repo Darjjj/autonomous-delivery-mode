@@ -1,0 +1,12 @@
+{
+  "name": "autonomous-delivery-mode",
+  "interface": { "displayName": "Autonomous Delivery Mode" },
+  "plugins": [
+    {
+      "name": "adm",
+      "source": { "source": "local", "path": "./skill" },
+      "policy": { "installation": "NOT_AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}
