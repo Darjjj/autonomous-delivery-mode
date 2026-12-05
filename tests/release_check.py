@@ -336,7 +336,7 @@ def verify_install(kind, home, tmp, ver):
 
 def doctest(args):
     blocks = readme_blocks()
-    kind = 'windows' if os.name == 'nt' else 'unix'
+    kind = os.environ.get('ADM_DOCTEST_KIND') or ('windows' if os.name == 'nt' else 'unix')
     ver = version()
     failures = []
     for name in (f'install-{kind}', f'update-{kind}'):
