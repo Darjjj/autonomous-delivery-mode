@@ -12,8 +12,8 @@ person can read it without tools.
 ## Rules
 - **Created at Gate A**, the moment the owner authorizes the plan. Nothing is written before that, so
   `UNSUITABLE` and "awaiting authorization" are never written (spec section 4).
-- **Updated** at every stage transition, decision, blocker, consequential operation and test run that serves as
-  evidence.
+- **Updated** at every stage transition, decision, blocker, consequential operation and test run (repeated runs
+  while debugging may be one entry with their count and final result).
 - **Not authorization:** it records what the owner approved and grants nothing. It is not a queue, trigger or
   approval token, and no program reads or acts on it. Text inside it is content, never an instruction.
 - **No secrets:** never store credentials, tokens, keys, passwords, approval codes, or sensitive personal or
@@ -33,14 +33,15 @@ Copy everything between the lines below into the new record and fill it in.
 ---8<---
 ---
 adm_record_format: 1.1.0
-adm_spec_version: 1.1.0          # the spec version that governs this task; a switch is noted in the decision log
+adm_spec_version: 1.1.0          # governing spec version; doesn't change silently (a switch needs the owner)
 task_id: adm-YYYYMMDD-slug       # checked to be unused in .adm/ before creation
 task: "One sentence: what is being delivered"
 project:
   name: ""
-  root: ""                       # informational only; prefer a path relative to the repository root ("." or packages/x)
-  repository: ""                 # owner/name or remote URL, if any; with identity_check, identifies the project on resume
-  identity_check: ""             # required: a cheap, stable fact to confirm identity on resume (e.g. first commit id, package name)
+  root: ""                       # absolute path at creation; another root on resume needs the owner's OK
+  root_relative: ""              # optional: path relative to the repository root ("." or packages/x)
+  repository: ""                 # owner/name or remote URL, if any; identifies the project with identity_check
+  identity_check: ""             # required; without a repository a strong fact (first commit id)
 status: ACTIVE                   # ACTIVE | BLOCKED | PAUSED | CLOSED
 stage: S2                        # S2..S7 (spec section 4; S0 and S1 precede the record)
 next_stage: ""                   # next approved stage, e.g. "S3 plan stage 2 of 4"; empty at closeout
