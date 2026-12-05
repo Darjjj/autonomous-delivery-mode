@@ -518,6 +518,9 @@ function Uninstall-One([string]$Label, [string]$T) {
   $dirs = @(Get-MarkerLines $T 'created')
   if ($DryRun) { Write-Output "  (dry run) remove $T" }
   else { try { Remove-Tree $T } catch { Write-Output "FAILED ${Label}: could not remove $T completely ($($_.Exception.Message))."; return } }
+  # The lock sits in a folder that may be removed next.
+  $ownLock = Join-Path (Get-StageRoot $T) ".adm-lock-$Label"
+  if (-not $DryRun -and (Test-Path -LiteralPath $ownLock -PathType Container)) { try { [IO.Directory]::Delete($ownLock) } catch {} }
   foreach ($d in $dirs) {
     if ($d -and (Test-Path -LiteralPath $d -PathType Container) -and -not (Get-ChildItem -LiteralPath $d -Force)) {
       if ($DryRun) { Write-Output "  (dry run) remove empty folder $d" } else { Remove-Item -LiteralPath $d -Force }

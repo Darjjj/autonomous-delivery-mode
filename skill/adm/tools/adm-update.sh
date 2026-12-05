@@ -522,6 +522,7 @@ uninstall_one() {
   udirs=$(sed -n 's/^created=//p' "$ut/$MARKER")
   if [ "$dry" = 1 ]; then say "  (dry run) remove $ut"
   elif ! rm -rf "$ut"; then say "FAILED $ul: could not remove $ut completely."; return 1; fi
+  unlock_all   # the lock sits in a folder that may be removed next
   printf '%s\n' "$udirs" | while IFS= read -r ud; do
     [ -n "$ud" ] && [ -d "$ud" ] && { if [ "$dry" = 1 ]; then say "  (dry run) rmdir $ud if empty"; else rmdir "$ud" 2>/dev/null || true; fi; }
   done
