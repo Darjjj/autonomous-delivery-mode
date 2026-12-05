@@ -49,7 +49,8 @@ if ($Help) {
   exit 0
 }
 # Prints everything a function returned except its last item, then exits with that last item.
-function Exit-With([object[]]$R) { if ($R.Count -gt 1) { $R[0..($R.Count - 2)] }; exit ([int]$R[-1]) }
+# Runs a release function, printing its output as it comes, and exits with the number it returned.
+function Invoke-AndExit([scriptblock]$Block) { $rc = 1; & $Block | ForEach-Object { if ($_ -is [int]) { $rc = $_ } else { $_ } }; exit $rc }
 function Stop-Usage([string]$Text) { Write-Output $Text; Write-Output 'Run install.ps1 -Help for the options.'; exit 2 }
 if ($FromRelease -or $FromZip) {
   if ($Action -ne 'update') { Stop-Usage '-FromRelease and -FromZip only work with: update' }
@@ -91,15 +92,22 @@ function Get-Sha([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SH
 # "<sha256> <relative path>" lines for every file except the marker, sorted ordinally (same as the shell installer).
 # Relative paths are built from item names, not by trimming FullName: a path given in short (8.3) form, such as
 # C:\Users\RUNNER~1, and the long form that Get-ChildItem returns would not line up.
+# A link or junction inside the folder is listed as "link <path>" and never followed, so it shows up as a change
+# instead of being read (or copied) through.
+$script:LinkTag = '?link?'
 function Get-RelFiles([string]$Dir, [string]$Prefix) {
   foreach ($i in @(Get-ChildItem -LiteralPath $Dir -Force)) {
-    if ($i.PSIsContainer) { Get-RelFiles $i.FullName "$Prefix$($i.Name)/" } else { "$Prefix$($i.Name)" }
+    if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { "$script:LinkTag$Prefix$($i.Name)" }
+    elseif ($i.PSIsContainer) { Get-RelFiles $i.FullName "$Prefix$($i.Name)/" } else { "$Prefix$($i.Name)" }
   }
 }
-function Get-Manifest([string]$Dir) {
-  $rels = @(Get-RelFiles $Dir '' | Where-Object { $_ -ne $MarkerName })
-  [Array]::Sort($rels, [StringComparer]::Ordinal)
-  ($rels | ForEach-Object { "$(Get-Sha (Join-Path $Dir $_)) $_" }) -join "`n"
+function Get-Manifest([string]$Dir, [switch]$FilesOnly) {
+  $rels = @(Get-RelFiles $Dir '' | Where-Object { $_ -ne $MarkerName -and -not ($FilesOnly -and $_.StartsWith($script:LinkTag)) })
+  $keys = @($rels | ForEach-Object { $_.Replace($script:LinkTag, '') })
+  $items = [string[]]$rels; [Array]::Sort([string[]]$keys, $items, [StringComparer]::Ordinal)
+  ($items | ForEach-Object {
+    if ($_.StartsWith($script:LinkTag)) { "link $($_.Substring($script:LinkTag.Length))" } else { "$(Get-Sha (Join-Path $Dir $_)) $_" }
+  }) -join "`n"
 }
 function Get-MarkerLines([string]$Dir, [string]$Key) {
   $m = Join-Path $Dir $MarkerName
@@ -107,7 +115,15 @@ function Get-MarkerLines([string]$Dir, [string]$Key) {
   @(Get-Content -LiteralPath $m | Where-Object { $_.StartsWith("$Key=") } | ForEach-Object { $_.Substring($Key.Length + 1) })
 }
 function Test-Ours([string]$Dir) { (Get-MarkerLines $Dir 'dist') -contains $Dist }
-function Get-Recorded([string]$Dir) { (Get-MarkerLines $Dir 'file') -join "`n" }
+# The recorded manifest, sorted by path like Get-Manifest. The 1.0.0 PowerShell installer wrote its marker in culture
+# order (not ordinal), so the order on disk differs between installers and versions.
+function Get-Recorded([string]$Dir) {
+  [string[]]$lines = @(Get-MarkerLines $Dir 'file')
+  if (-not $lines.Count) { return '' }
+  [string[]]$keys = @($lines | ForEach-Object { ($_ -split ' ', 2)[-1] })
+  [Array]::Sort($keys, $lines, [StringComparer]::Ordinal)
+  $lines -join "`n"
+}
 function Get-MarkerVersion([string]$Dir) { @(Get-MarkerLines $Dir 'version')[0] }
 # Entries are checked without following links, so a dangling link or junction is still seen.
 function Test-Entry([string]$P) { try { $null = [IO.File]::GetAttributes($P); $true } catch { $false } }
@@ -153,7 +169,7 @@ function Remove-Tree([string]$P) {
 # Creates a new, uniquely named folder "<parent>\<prefix><date-time>-NN<suffix>" and returns its path.
 function New-UniqueDir([string]$Parent, [string]$Prefix, [string]$Suffix) {
   [void][IO.Directory]::CreateDirectory($Parent)
-  $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+  $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
   for ($n = 1; $n -lt 1000; $n++) {
     $d = Join-Path $Parent ('{0}{1}-{2:D2}{3}' -f $Prefix, $stamp, $n, $Suffix)
     if (Test-Entry $d) { continue }
@@ -185,24 +201,41 @@ function Write-Marker([string]$Dir, [string[]]$Created, [string]$Ver) {
     '# update and uninstall use it to recognize this installation and detect local changes.',
     "dist=$Dist", "version=$Ver")
   $lines += @($Created | Where-Object { $_ } | ForEach-Object { "created=$_" })
-  $lines += @((Get-Manifest $Dir) -split "`n" | ForEach-Object { "file=$_" })
+  # Same line order as the 1.0.0 PowerShell installer wrote (this exact statement sorts in culture order), so a 1.0.0
+  # installer still recognizes the copy, for example after a rollback to it. Comparisons don't depend on the order.
+  $rels = @(Get-RelFiles $Dir '' | Where-Object { $_ -ne $MarkerName })
+  [Array]::Sort($rels, [StringComparer]::Ordinal)
+  $lines += @($rels | ForEach-Object { "file=$(Get-Sha (Join-Path $Dir $_)) $_" })
   [IO.File]::WriteAllText((Join-Path $Dir $MarkerName), (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
 }
 
-function Copy-Checked([string]$From, [string]$Dest) { # copies a folder and checks it file by file
-  Copy-Item -LiteralPath $From -Destination $Dest -Recurse
-  if ((Get-Manifest $From) -ne (Get-Manifest $Dest)) { throw "the copy in $Dest does not match $From" }
+function Copy-Checked([string]$From, [string]$Dest) { # copies the regular files of a folder and checks them
+  [void][IO.Directory]::CreateDirectory($Dest)
+  foreach ($r in @(Get-RelFiles $From '')) {
+    if ($r.StartsWith($script:LinkTag)) { continue }
+    $to = Join-Path $Dest $r
+    [void][IO.Directory]::CreateDirectory((Split-Path $to -Parent))
+    [IO.File]::Copy((Join-Path $From $r), $to)
+  }
+  if ((Get-Manifest $From -FilesOnly) -ne (Get-Manifest $Dest -FilesOnly)) { throw "the copy in $Dest does not match $From" }
 }
-# Backups of edited or foreign copies are never deleted automatically. Returns $true on success.
+function Test-ValidCopy([string]$D) { (Test-Entry $D) -and -not (Test-Link $D) -and (Test-Ours $D) -and ((Get-Manifest $D) -eq (Get-Recorded $D)) }
+# Backups of edited or foreign copies are never deleted automatically. A failed backup is removed again.
 function Backup-Forced([string]$Dir, [string]$Label) {
   if ($DryRun) { Write-Output "  (dry run) back up $Dir to $Backups\"; return }
+  $bk = $null
   try { $bk = New-UniqueDir $Backups '' "-$Label"; Copy-Checked $Dir (Join-Path $bk 'adm') }
-  catch { Write-Output "ERROR ${Label}: the backup of $Dir failed ($($_.Exception.Message)). Nothing was changed."; $script:BackupOk = $false; return }
+  catch {
+    if ($bk) { try { Remove-Tree $bk } catch {} }
+    Write-Output "ERROR ${Label}: the backup of $Dir failed ($($_.Exception.Message)). Nothing was changed."; $script:BackupOk = $false; return
+  }
+  $links = @(Get-RelFiles $Dir '' | Where-Object { $_.StartsWith($script:LinkTag) } | ForEach-Object { $_.Substring($script:LinkTag.Length) })
+  if ($links.Count) { Write-Output "  note: links inside $Dir were not backed up (what they point to is outside it): $($links -join ' ')" }
   Write-Output "  backed up $Dir -> $bk\adm"
 }
 function Save-Previous([string]$Dir, [string]$Label) { # the copy that rollback restores
   $d = New-UniqueDir (Join-Path $Backups "previous\$Label") '' ''
-  Copy-Checked $Dir (Join-Path $d 'adm')
+  try { Copy-Checked $Dir (Join-Path $d 'adm') } catch { try { Remove-Tree $d } catch {}; throw }
 }
 function Get-PreviousDirs([string]$Label) { # newest first
   $root = Join-Path $Backups "previous\$Label"
@@ -211,9 +244,15 @@ function Get-PreviousDirs([string]$Label) { # newest first
   [Array]::Sort($names, [StringComparer]::Ordinal); [Array]::Reverse($names)
   @($names | ForEach-Object { Join-Path $root $_ })
 }
-function Limit-Previous([string]$Label) {
-  $all = @(Get-PreviousDirs $Label)
-  if ($all.Count -gt $KeepPrevious) { $all[$KeepPrevious..($all.Count - 1)] | ForEach-Object { Remove-Tree $_ } }
+function Limit-Previous([string]$Label) { # keep the newest intact copies; damaged ones don't count
+  $n = 0
+  foreach ($d in @(Get-PreviousDirs $Label)) {
+    if ($n -lt $KeepPrevious -and (Test-ValidCopy (Join-Path $d 'adm'))) { $n++ } else { Remove-Tree $d }
+  }
+}
+function Get-NewestPrevious([string]$Label) { # the newest intact kept copy, or ''
+  foreach ($d in @(Get-PreviousDirs $Label)) { if (Test-ValidCopy (Join-Path $d 'adm')) { return $d } }
+  ''
 }
 
 # Staging happens next to the provider's skills folder (for example ~\.claude\.adm-staging-...), never inside it,
@@ -234,9 +273,17 @@ function Clear-Stale([string]$T, [string]$Label) { # finish or remove what an in
     if ((Get-Content -LiteralPath $sent | Where-Object { $_ -eq "target=$T" }).Count -eq 0) { continue }
     if ($DryRun) { Write-Output "  (dry run) clean up the interrupted update at $($s.FullName)"; continue }
     $old = Join-Path $s.FullName 'old'
-    if (-not (Test-Entry $T) -and (Test-Path -LiteralPath $old -PathType Container) -and (Test-Ours $old)) {
-      [IO.Directory]::Move($old, $T)
-      Write-Output "recovered ${Label}: an interrupted update had moved the installed copy aside; it was put back at $T"
+    if ((Test-Path -LiteralPath $old -PathType Container) -and (Test-Ours $old)) {
+      if (-not (Test-Entry $T)) {
+        try { [IO.Directory]::Move($old, $T) } catch {
+          Write-Output "WARNING ${Label}: an interrupted update left the previous copy in $old and it could not be put back; it was kept."; continue
+        }
+        Write-Output "recovered ${Label}: an interrupted update had moved the installed copy aside; it was put back at $T"
+      } elseif (-not (Test-ValidCopy $T)) {
+        Write-Output "WARNING ${Label}: an interrupted update left the previous copy in $old, and $T is not intact; both were kept."
+        Write-Output "  Run 'rollback', or move $old back to $T yourself. See $Trouble#an-update-was-interrupted"
+        continue
+      }
     }
     Remove-Tree $s.FullName
   }
@@ -479,8 +526,15 @@ function Invoke-Get([string]$Url, [string]$Out) {
   try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
   if (-not $TestReleaseSource -and -not $Url.StartsWith('https://')) { Write-Output "ERROR: refusing a non-HTTPS URL: $Url"; return }
   try {
-    Invoke-WebRequest -Uri $Url -OutFile $Out -UseBasicParsing -TimeoutSec 120 -MaximumRedirection 5 `
+    $resp = Invoke-WebRequest -Uri $Url -OutFile $Out -UseBasicParsing -TimeoutSec 120 -MaximumRedirection 5 -PassThru `
       -Headers @{ 'User-Agent' = 'adm-installer'; 'Accept' = 'application/vnd.github+json' }
+    $final = $null
+    try { $final = $resp.BaseResponse.ResponseUri } catch {}
+    if (-not $final) { try { $final = $resp.BaseResponse.RequestMessage.RequestUri } catch {} }
+    if (-not $TestReleaseSource -and $final -and $final.Scheme -ne 'https') {
+      Remove-Item -LiteralPath $Out -Force -ErrorAction SilentlyContinue
+      Write-Output "ERROR: the download was redirected to a non-HTTPS address ($final). Nothing was changed."; return
+    }
     $script:GetOk = $true; return
   } catch {
     $code = 0; try { $code = [int]$_.Exception.Response.StatusCode } catch {}
@@ -535,7 +589,11 @@ function Test-Checksum([string]$Archive, [string]$Name, [string]$Sums) { # sets 
   $script:Checks = "SHA-256 checksum matched ($from)"; $script:SumOk = $true
 }
 
-function Test-Attestation([string]$Archive) { # fails only when an attestation exists and does not verify
+# Releases from this version on are built in CI with a GitHub artifact attestation.
+$FirstAttested = '1.0.1'
+# When gh can query GitHub: a release that should have an attestation must have one that verifies, otherwise the
+# update is aborted. When gh is missing or can't query, that is disclosed.
+function Test-Attestation([string]$Archive, [string]$Ver) {
   $script:AttOk = $true
   $gh = ''
   if ($TestGh) { if ($TestGh -ne 'none') { $gh = $TestGh } }
@@ -554,6 +612,10 @@ function Test-Attestation([string]$Archive) { # fails only when an attestation e
   $digest = Get-Sha $Archive
   $out = (& $gh api "repos/$RepoSlug/attestations/sha256:$digest" 2>&1 | Out-String)
   $apiOk = ($LASTEXITCODE -eq 0)
+  if (-not $apiOk -and $out -notmatch 'HTTP 404') {
+    Write-Output 'NOTE: attestation not checked: gh could not query GitHub (not signed in, or offline).'
+    $script:Checks += '; attestation NOT CHECKED (gh could not query GitHub)'; return
+  }
   if ($apiOk -and $out -match '"bundle"') {
     & $gh attestation verify $Archive --repo $RepoSlug *> $null
     if ($LASTEXITCODE -eq 0) {
@@ -564,12 +626,13 @@ function Test-Attestation([string]$Archive) { # fails only when an attestation e
     Write-Output "  Do not install this file. See $Trouble#attestation-failed"
     $script:AttOk = $false; return
   }
-  if (-not $apiOk -and $out -notmatch '404') {
-    Write-Output 'NOTE: attestation not checked: gh could not query GitHub (not signed in, or offline).'
-    $script:Checks += '; attestation NOT CHECKED (gh could not query GitHub)'; return
+  if (-not (Test-VersionLower $Ver $FirstAttested)) {
+    Write-Output "ABORTED: v$Ver should have a GitHub artifact attestation, but none exists for this archive. Nothing was changed."
+    Write-Output "  The file may not be the official build. Do not install it. See $Trouble#attestation-failed"
+    $script:AttOk = $false; return
   }
-  Write-Output 'NOTE: no GitHub artifact attestation is published for this archive. Integrity rests on the checksum over HTTPS.'
-  $script:Checks += '; attestation NOT AVAILABLE for this release'
+  Write-Output "NOTE: v$Ver was published before releases carried attestations. Integrity rests on the checksum over HTTPS."
+  $script:Checks += "; attestation NOT AVAILABLE for v$Ver"
 }
 
 function Get-ArchiveNames([string]$Archive) {
@@ -583,6 +646,21 @@ function Get-ArchiveNames([string]$Archive) {
     @(& $tarExe -tzf $Archive)
   }
 }
+function Test-ArchiveKinds([string]$Archive) { # true when every entry is a regular file or a folder
+  if ($Archive -like '*.zip') {
+    $z = [IO.Compression.ZipFile]::OpenRead($Archive)
+    try {
+      foreach ($e in $z.Entries) {
+        $type = ($e.ExternalAttributes -shr 16) -band 0xF000
+        if ($type -ne 0 -and $type -ne 0x8000 -and $type -ne 0x4000) { return $false }
+      }
+    } finally { $z.Dispose() }
+    return $true
+  }
+  $lines = @(& (Join-Path $env:SystemRoot 'System32\tar.exe') -tvzf $Archive)
+  if ($LASTEXITCODE -ne 0 -or -not $lines.Count) { return $false }
+  -not ($lines | Where-Object { $_ -and $_ -notmatch '^[-d]' })
+}
 # Lists, checks and unpacks a release archive into $Tmp\x. Sets $script:RelRoot / $script:RelVer, or $script:OpenOk = $false.
 function Open-Release([string]$Archive, [string]$Tmp) {
   $script:OpenOk = $false
@@ -594,6 +672,7 @@ function Open-Release([string]$Archive, [string]$Tmp) {
     if (-not ($n -eq $top -or $n.StartsWith("$top/"))) { Write-Output "REFUSED: $Archive contains files outside its release folder. Nothing was changed."; return }
     if ($n -match '(^|/)\.\.(/|$)' -or $n.StartsWith('/') -or $n.Contains('\') -or $n -match '^[A-Za-z]:') { Write-Output "REFUSED: $Archive contains unsafe paths. Nothing was changed."; return }
   }
+  if (-not (Test-ArchiveKinds $Archive)) { Write-Output "REFUSED: $Archive contains links or other special entries; only files and folders are accepted. Nothing was changed."; return }
   $ver = $top.Substring("$Dist-v".Length)
   if ($script:RelVer -and $ver -ne $script:RelVer) { Write-Output "REFUSED: the archive is v$ver but the release is v$($script:RelVer). Nothing was changed."; return }
   $script:RelVer = $ver
@@ -633,6 +712,7 @@ function New-TempDir { $d = Join-Path ([IO.Path]::GetTempPath()) ("adm-" + [guid
 
 function Invoke-ReleaseUpdate {
   $targets = @(Get-UpdateTargets); $any = $false; $need = $false; $oldest = ''
+  foreach ($t in $targets) { Clear-Stale $t (Get-Label $t) }
   foreach ($t in $targets) {
     if (-not (Test-Entry $t)) { continue }
     $any = $true
@@ -653,7 +733,6 @@ function Invoke-ReleaseUpdate {
       Write-Output "Updating from the archive $archive"
       Test-Checksum $archive $name (Join-Path (Split-Path $archive -Parent) 'SHA256SUMS'); if (-not $script:SumOk) { return 1 }
       Write-Output 'checksum: OK'
-      Test-Attestation $archive; if (-not $script:AttOk) { return 1 }
     } else {
       if ($TestReleaseSource) { Write-Output "Checking the TEST release source $TestReleaseSource (tests only)" }
       else { Write-Output "Checking the latest official release of $RepoSlug on GitHub" }
@@ -668,9 +747,9 @@ function Invoke-ReleaseUpdate {
       Invoke-Get (Get-AssetUrl 'SHA256SUMS') (Join-Path $tmp 'SHA256SUMS'); if (-not $script:GetOk) { return 1 }
       Test-Checksum $archive $name (Join-Path $tmp 'SHA256SUMS'); if (-not $script:SumOk) { return 1 }
       Write-Output 'checksum: OK'
-      Test-Attestation $archive; if (-not $script:AttOk) { return 1 }
     }
     Open-Release $archive $tmp; if (-not $script:OpenOk) { return 1 }
+    Test-Attestation $archive $script:RelVer; if (-not $script:AttOk) { return 1 }
     $relVer = $script:RelVer; $root = $script:RelRoot
     if ($oldest -and (Test-MajorChange $oldest $relVer)) {
       Write-Output ''
@@ -705,8 +784,18 @@ function Invoke-CheckUpdate {
   Write-Output 'Installed:'
   $oldest = ''
   foreach ($t in @($ClaudeT, $AgentsSkill, $LegacySkill)) {
-    if ((Test-Entry $t) -and (Test-Ours $t)) {
-      $v = Get-MarkerVersion $t; Write-Output "  $(Get-Label $t): v$v ($t)"
+    $from = ''; $note = ''
+    if ((Test-Entry $t) -and (Test-Ours $t)) { $from = $t }
+    elseif (-not (Test-Entry $t) -and (Test-Path -LiteralPath (Get-StageRoot $t) -PathType Container)) {
+      foreach ($s in @(Get-ChildItem -LiteralPath (Get-StageRoot $t) -Directory -Force -Filter '.adm-staging-*')) {
+        $sent = Join-Path $s.FullName '.adm-staging'; $old = Join-Path $s.FullName 'old'
+        if ((Test-Path -LiteralPath $sent) -and ((Get-Content -LiteralPath $sent) -contains "target=$t") -and (Test-Ours $old)) {
+          $from = $old; $note = ' - moved aside by an interrupted update; run update or rollback to restore it'
+        }
+      }
+    }
+    if ($from) {
+      $v = Get-MarkerVersion $from; Write-Output "  $(Get-Label $t): v$v ($t$note)"
       if (-not $oldest -or (Test-VersionLower $v $oldest)) { $oldest = $v }
     }
   }
@@ -731,7 +820,7 @@ function Invoke-Rollback {
   $rc = 0; $any = $false
   foreach ($t in @(Get-UpdateTargets)) {
     $l = Get-Label $t
-    $prev = @(Get-PreviousDirs $l | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'adm') -PathType Container })
+    $prev = @(Get-NewestPrevious $l | Where-Object { $_ })
     if (-not $prev.Count) {
       if (Test-Entry $t) { Write-Output "nothing to roll back ${l}: no previous version is kept in $Backups\previous\$l" }
       continue
@@ -756,7 +845,7 @@ function Invoke-Rollback {
 # -- main -------------------------------------------------------------------------------------------------------
 switch ($Action) {
   { $_ -in 'install', 'update' } {
-    if ($FromRelease -or $FromZip) { Exit-With @(Invoke-ReleaseUpdate) }
+    if ($FromRelease -or $FromZip) { Invoke-AndExit { Invoke-ReleaseUpdate } }
     Test-Source
     $doClaude = [bool]$Claude; $doCodex = [bool]$Codex
     if (-not $doClaude -and -not $doCodex) {
@@ -788,8 +877,8 @@ switch ($Action) {
     } elseif (-not $ok) { Write-Output 'Some providers were not changed (see above). Run install.ps1 doctor for details.' }
     if ($ok) { exit 0 } else { exit 1 }
   }
-  'check-update' { Exit-With @(Invoke-CheckUpdate) }
-  'rollback' { Exit-With @(Invoke-Rollback) }
+  'check-update' { Invoke-AndExit { Invoke-CheckUpdate } }
+  'rollback' { Invoke-AndExit { Invoke-Rollback } }
   'uninstall' {
     $doClaude = [bool]$Claude; $doCodex = [bool]$Codex
     if (-not $doClaude -and -not $doCodex) { $doClaude = $true; $doCodex = $true }

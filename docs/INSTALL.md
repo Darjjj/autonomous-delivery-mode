@@ -66,8 +66,10 @@ documented to read the same personal skills folders as their CLIs. Releases were
   (`adm/.adm-install`). The marker records the version and a checksum of every installed file. If the parent
   folders didn't exist (for example `~/.agents/skills`), it creates them and records that, so uninstalling removes
   them again when they are empty.
-- **Keeps backups in** `~/.adm-backups`: the previous version after each update (the newest two per provider, for
-  `rollback`), and any copy it replaced with `-Force` / `--force` (never deleted automatically).
+- **Keeps backups in** `~/.adm-backups`: the previous version after each update (the newest two intact copies per
+  provider, for `rollback`), and any copy it replaced with `-Force` / `--force` (never deleted automatically).
+  Backups hold the regular files; a link you added inside the skill folder counts as a local change and is not
+  copied (what it points to lies outside the folder and is never touched).
 - **Never touches:** `CLAUDE.md`, `AGENTS.md`, `settings.json`, `config.toml`, permissions, hooks, MCP configuration,
   other skills, or ADM records in your projects. It starts nothing in the background. Only `check-update` and
   `update --from-release` use the network.
@@ -114,11 +116,14 @@ new release's installer, which is also the way to migrate from v1.0.0.
 1. **Source:** the latest stable release (not a draft or pre-release) of `Darjjj/autonomous-delivery-mode`. The
    address is fixed in the installer; environment variables and project files can't change it.
 2. **Integrity:** the archive is downloaded over HTTPS and checked against the release's `SHA256SUMS`. If the
-   GitHub CLI is installed and the release has a build attestation, the attestation is verified too, and a failed
-   verification aborts the update. If `gh` isn't available or the release has no attestation, the output says so
-   plainly. The summary lists exactly which checks ran.
+   GitHub CLI is installed and can query GitHub (signed in), the archive must also have a GitHub build attestation
+   from this repository that verifies: a failed verification aborts the update, and so does a missing attestation
+   for a release from v1.0.1 on (releases are built and attested in CI since then), because that means the file
+   isn't the official build. If `gh` isn't installed or can't query GitHub, or the release predates attestations,
+   the output says so plainly. The summary lists exactly which checks ran.
 3. **Data only:** the archive is unpacked into a temporary folder, and only its `skill/adm` folder is used. The
-   release's own scripts are never run. Archives with unsafe paths or links are refused.
+   release's own scripts are never run. Archives with unsafe paths, links or other special entries are refused
+   before anything is unpacked.
 4. **Validation:** the new skill must carry both manual-only flags and a specification version, and the archive's
    version must match the release.
 5. **Swap:** for each installed copy (Claude Code and Codex, each on its own), the previous version is backed up,

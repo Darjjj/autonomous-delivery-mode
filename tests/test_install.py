@@ -290,7 +290,7 @@ class InstallerTests(unittest.TestCase):
         return sorted(found)
 
     def fake_gh(self, mode):
-        """A stand-in for the GitHub CLI. mode: 'exists-good', 'exists-bad' or '404'."""
+        """A stand-in for the GitHub CLI. mode: 'exists-good', 'exists-bad', '404' or 'noauth'."""
         d = self.tmp / 'fakegh'
         d.mkdir(exist_ok=True)
         (d / 'gh.py').write_text(
@@ -300,6 +300,7 @@ class InstallerTests(unittest.TestCase):
             'if a[:2] == ["attestation", "verify"] and "--help" in a: sys.exit(0)\n'
             'if a[:1] == ["api"]:\n'
             '    if mode == "404": sys.stderr.write("gh: Not Found (HTTP 404)\\n"); sys.exit(1)\n'
+            '    if mode == "noauth": sys.stderr.write("To get started with GitHub CLI, please run:  gh auth login\\n"); sys.exit(4)\n'
             '    print(\'{"attestations": [{"bundle": {}}]}\'); sys.exit(0)\n'
             'if a[:2] == ["attestation", "verify"]: sys.exit(0 if mode == "exists-good" else 1)\n'
             'sys.exit(2)\n', encoding='utf-8')
@@ -616,6 +617,10 @@ class InstallerTests(unittest.TestCase):
         (outside / 'precious.txt').write_text('precious', encoding='utf-8')
         if not make_dir_link(self.claude_t() / 'linked', outside):
             self.skipTest('cannot create directory links here')
+        rc, out = self.run_installer('verify', '--claude')
+        self.assertIn('FAIL  claude: no local changes since install', out)   # a link inside counts as a change
+        rc, out = self.run_installer('uninstall', '--claude')
+        self.assertNotEqual(rc, 0, out)
         rc, out = self.run_installer('uninstall', '--claude', '--force')
         self.assertEqual(rc, 0, out)
         self.assertEqual((outside / 'precious.txt').read_text(encoding='utf-8'), 'precious', out)
@@ -844,13 +849,26 @@ class InstallerTests(unittest.TestCase):
         self.assertIn('ABORTED', out)
         self.assertIn('did NOT verify', out)
         self.assertEqual(diff(before, snapshot(self.home)), [], out)
+        # A release that should be attested but has no attestation for this file (a substituted archive) aborts.
         rc, out = self.run_installer('update', '--from-release', *src, '--test-gh', self.fake_gh('404'))
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn('should have a GitHub artifact attestation', out)
+        self.assertEqual(diff(before, snapshot(self.home)), [], out)
+        # gh present but unable to query: disclosed, not silently passed.
+        rc, out = self.run_installer('update', '--from-release', *src, '--test-gh', self.fake_gh('noauth'))
         self.assertEqual(rc, 0, out)
-        self.assertIn('attestation NOT AVAILABLE', out)
+        self.assertIn('attestation NOT CHECKED (gh could not query GitHub)', out)
         self.run_installer('rollback')
         rc, out = self.run_installer('update', '--from-release', *src, '--test-gh', self.fake_gh('exists-good'))
         self.assertEqual(rc, 0, out)
         self.assertIn('GitHub artifact attestation verified', out)
+        # A release from before attestations existed: disclosed as not available.
+        self.run_installer('uninstall')
+        self.run_installer('install', pkg=self.make_pkg('0.9.0', 'pre'))
+        self.publish(self.make_pkg('1.0.0', 'unattested'), '1.0.0')
+        rc, out = self.run_installer('update', '--from-release', *src, '--test-gh', self.fake_gh('404'))
+        self.assertEqual(rc, 0, out)
+        self.assertIn('attestation NOT AVAILABLE for v1.0.0', out)
 
     def test_29_update_from_zip_offline(self):
         """The offline path: update --from-zip needs SHA256SUMS next to the archive (or --sha256)."""
@@ -919,6 +937,96 @@ class InstallerTests(unittest.TestCase):
         self.assertIn('Environment hints', out)
         self.assertIn('kept for', out)
         self.assertIn('NEW session', out)
+
+
+    def test_32_archive_with_links_is_refused(self):
+        """Review finding: some tar/unzip builds turn link entries into real copies of what they point to."""
+        self.make_user_config()
+        self.run_installer('install', pkg=self.make_pkg('1.0.0', 'old'))
+        secret = self.tmp / 'secret'
+        secret.mkdir()
+        (secret / 's.txt').write_text('private', encoding='utf-8')
+        new = self.make_pkg('1.9.0', 'new')
+        top = f'{DIST}-v1.9.0'
+        out_dir = self.tmp / 'evil'
+        out_dir.mkdir()
+        files = sorted(p for p in new.rglob('*') if p.is_file())
+        tpath = out_dir / f'{top}.tar.gz'
+        with tarfile.open(tpath, 'w:gz') as t:
+            for p in files:
+                t.add(p, f'{top}/{p.relative_to(new).as_posix()}')
+            for name, target in (('skill/adm/references/link', str(secret)), ('skill/adm/rel', '../../secret')):
+                info = tarfile.TarInfo(f'{top}/{name}')
+                info.type = tarfile.SYMTYPE
+                info.linkname = target
+                t.addfile(info)
+        zpath = out_dir / f'{top}.zip'
+        with zipfile.ZipFile(zpath, 'w') as z:
+            for p in files:
+                z.write(p, f'{top}/{p.relative_to(new).as_posix()}')
+            info = zipfile.ZipInfo(f'{top}/skill/adm/references/link')
+            info.create_system = 3
+            info.external_attr = (0o120777 << 16)
+            z.writestr(info, str(secret))
+        (out_dir / 'SHA256SUMS').write_text(''.join(
+            f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in (tpath, zpath)), encoding='utf-8')
+        before = snapshot(self.home)
+        archives = [tpath, zpath] if KIND != 'sh' or shutil.which('unzip') else [tpath]
+        for a in archives:
+            rc, out = self.run_installer('update', '--from-zip', a, '--test-gh', 'none')
+            self.assertNotEqual(rc, 0, f'{a.name}\n{out}')
+            self.assertIn('REFUSED', out)
+            self.assertEqual(diff(before, snapshot(self.home)), [], out)
+        self.assertNotIn('private', ''.join(p.read_text(encoding='utf-8', errors='replace')
+                                            for p in self.home.rglob('*') if p.is_file()))
+
+    def test_33_updater_usable_after_an_interruption(self):
+        """Review findings: after an interrupted swap, check-update and update --from-release still work, and the
+        moved-aside copy is never deleted unless the installed copy is intact."""
+        self.make_user_config()
+        old = self.make_pkg('1.0.0', 'old')
+        self.run_installer('install', pkg=old)
+        old_tree = tree_hash(self.claude_t())
+        new = self.make_pkg('1.9.0', 'new')
+        self.publish(new, '1.9.0')
+        rc, out = self.run_installer('update', '--claude', '--test-fault', 'after-move-old:claude', pkg=new)
+        self.assertEqual(rc, 9, out)
+        rc, out = self.run_installer('check-update', *self.rel_args())
+        self.assertEqual(rc, 0, out)
+        self.assertIn('moved aside by an interrupted update', out)
+        rc, out = self.run_installer('update', '--from-release', *self.rel_args())
+        self.assertEqual(rc, 0, out)
+        self.assertIn('recovered claude', out)
+        self.assert_pkg_installed(self.claude_t(), new)
+        # Interrupt again, then put something that is not an intact copy where the skill belongs.
+        rc, out = self.run_installer('update', '--claude', '--test-fault', 'after-move-old:claude', pkg=old)
+        self.assertEqual(rc, 9, out)
+        self.claude_t().mkdir()
+        (self.claude_t() / 'junk.txt').write_text('junk', encoding='utf-8')
+        rc, out = self.run_installer('install', '--claude', pkg=old)
+        self.assertNotEqual(rc, 0, out)
+        kept = [p for p in (self.home / '.claude').glob('.adm-staging-*') if (p / 'old/.adm-install').is_file()]
+        self.assertEqual(len(kept), 1, out)
+        self.assertIn('both were kept', out)
+
+    def test_34_markers_work_across_installers(self):
+        """The two 1.0.0 installers wrote marker lines in different orders; 1.0.1 accepts both orders."""
+        if not WINDOWS or not shutil.which('sh'):
+            self.skipTest('needs both installers (Windows with Git Bash)')
+        self.make_user_config()
+        e = dict(self.env)
+        sh = ['sh', str(self.pkg / 'install.sh').replace('\\', '/')]
+        ps = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(self.pkg / 'install.ps1')]
+        homeenv = dict(e, HOME=str(self.home).replace('\\', '/'))
+        for first, second in ((sh, ps), (ps, sh)):
+            run = lambda cmd, *a: subprocess.run(cmd + list(a) + (['-HomeDir', str(self.home)] if cmd is ps else []),
+                                                 capture_output=True, text=True, env=homeenv, timeout=300)
+            r = run(first, 'install', '--claude' if first is sh else '-Claude')
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            r = run(second, 'verify', '--claude' if second is sh else '-Claude')
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            r = run(second, 'uninstall', '--claude' if second is sh else '-Claude')
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
 if __name__ == '__main__':

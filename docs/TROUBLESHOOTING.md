@@ -98,8 +98,9 @@ was installed. Delete the downloaded files and try again later or on another net
 files from the official release page, report it privately ([SECURITY.md](../SECURITY.md)).
 
 ## Attestation failed
-The release archive has a GitHub build attestation, but `gh attestation verify` rejected it. The update was
-aborted and nothing changed. Don't install that file; report it privately ([SECURITY.md](../SECURITY.md)). If
+Either the release archive has a GitHub build attestation that `gh attestation verify` rejected, or the release
+(v1.0.1 or later) should have one and none exists for the downloaded file. Either way the file may not be the
+official build. The update was aborted and nothing changed. Don't install that file; report it privately ([SECURITY.md](../SECURITY.md)). If
 instead the output says the attestation was **not checked** or **not available**, that isn't a failure: install the
 GitHub CLI and sign in (`gh auth login`) to have it checked, or rely on the checksum.
 

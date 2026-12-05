@@ -10,8 +10,9 @@ behavior and existing progress records are unchanged.
 - **Updates without manual downloads:** new installer actions `check-update`, `update --from-release`
   (`-FromRelease`), `update --from-zip` (`-FromZip`) and `rollback`.
   - Source: the latest stable release of this repository only, fixed in the installer.
-  - Integrity: HTTPS plus `SHA256SUMS`; the GitHub build attestation is verified when the GitHub CLI is available,
-    and a failed verification aborts. When it can't be checked, the output says so.
+  - Integrity: HTTPS plus `SHA256SUMS`. When the GitHub CLI can query GitHub, a GitHub build attestation is
+    required for releases from 1.0.1 on, and a failed or missing attestation aborts. When it can't be checked, the
+    output says so.
   - The release is treated as data: its scripts are never run, archives with unsafe paths or links are refused.
   - Each provider is updated on its own; a failure restores only that provider. Major versions need
     `--allow-major` / `-AllowMajor`. The previous version is kept (two per provider) for `rollback`.
@@ -28,6 +29,10 @@ behavior and existing progress records are unchanged.
   - A skill folder that is a symbolic link or junction (including a dangling one) is refused instead of producing
     errors and a false success. Folder trees are deleted without following links.
   - `install.sh` no longer uses `eval`. Installing an older package over a newer one now warns about the downgrade.
+  - Markers are compared independently of line order: the 1.0.0 PowerShell installer wrote them in a different
+    order from the shell installer, so a copy installed with one was reported as changed by the other.
+  - Release archives with link entries are refused before unpacking (some `tar` builds turn links into copies of
+    what they point to).
 - **Clearer output:** the installer reports what it found for each provider and why, ends with a per-provider
   result and the next step, and points each refusal to a troubleshooting section. New `doctor` action (`verify`
   plus environment hints).

@@ -11,6 +11,83 @@ How each release was tested. Results use the evidence labels of the specificatio
 
 <!-- v1.0.1 results are added below this line only after they exist (see RELEASING.md). -->
 
+# Release 1.0.1
+
+Tested on 2026-12-05. **The skill folder is byte-identical to 1.0.0** (git tree hash and per-file SHA-256, checked
+by `tests/release_check.py`), so the agent's behavior is unchanged and the 1.0.0 real-model results below still
+apply. No model was re-run for this release.
+
+## 1. Installer defects: reproduced first, then fixed [V]
+Each suspected defect was reproduced in throwaway home folders before any fix. Every fix has a test that fails
+with the 1.0.0 installers (`ADM_INSTALLER_DIR=<1.0.0 installers>`) and passes with 1.0.1.
+
+| ID | Defect | Reproduced? | Test |
+|---|---|---|---|
+| I8 | `install.sh`: errexit is off inside functions called with `\|\|`; a failed copy printed "installed", exited 0 and wrote a marker for an empty folder | Yes (simulated `cp` failure) | 13 |
+| I5 | `--force` backups in the same second shared one folder: shell installer overwrote the first backup; PowerShell aborted with a raw error | Yes, both installers | 14 |
+| I4 | `install.ps1` with a relative `-HomeDir`: crash for a missing folder; marker written to the wrong place in a session whose location differs from the process folder; relative paths in the marker | Yes (PowerShell only) | 15 |
+| I2 | A dangling link or junction at the skill folder: shell installer printed errors yet reported success; PowerShell `-Force` failed with a raw error. Nothing was written through the link | Yes (as errors and a false success) | 16 |
+| I6 | Windows PowerShell 5.1 deleting through a junction | **Not reproduced** with junctions (PowerShell 5.1.19041, Git Bash). Guard added anyway: links are refused and trees are deleted without following links. Directory symlinks were exercised on CI | 17 |
+| I1 | Update deleted before copying | Confirmed by reading | 20 |
+| I3 | `eval` in `install.sh` | Confirmed by reading | 18 |
+| I7 | Silent downgrade | Confirmed | 19 |
+| new | Marker line order differed between the 1.0.0 installers, so a copy installed by one was reported as changed by the other | Yes (found during the review) | 34 |
+
+## 2. Update engine: scenarios against a local release source [V]
+The update tests serve releases from 127.0.0.1 through the installers' test-only, loopback-only parameter. Nothing
+is downloaded from the internet.
+
+| Scenario | Test | Result |
+|---|---|---|
+| UP1 offline / failing connection | 26 | Clear message, offline path printed, nothing changed |
+| UP2 tampered archive | 22 | Refused on checksum before staging; home folder byte-identical |
+| UP3 process killed during the swap | 20, 33 | Old copy intact, or put back by the next run or `rollback`; marker consistent; no second `adm` skill visible at any point |
+| UP4 rollback after an update | 21 | Previous version restored byte for byte; marker rewritten; 1.0.0-style verify passes |
+| UP5 customized installation | 23 | Refused with the edited files listed; `--force` keeps a backup |
+| UP6 both providers, one swap fails | 24 | Failed provider restored, the other updated, reported per provider |
+| UP7 major version available | 25 | Not installed without `--allow-major`; compatibility notes shown |
+| UP13 rate limited | 26 | Clear message; nothing changed |
+| UP15 redirected source | 27 | Environment variables and project files ignored; the local server received no request; non-loopback test sources rejected |
+| Attestation | 28 | Failed or missing attestation (releases from 1.0.1 on) aborts; `gh` unable to query is disclosed; pre-1.0.1 release disclosed as not available |
+| Offline `--from-zip` | 29 | Requires `SHA256SUMS` or `--sha256` |
+| Migration from 1.0.0 | 30 | A copy installed by the real 1.0.0 installer is updated, rolled back, and still recognized by the 1.0.0 installer |
+| Archive with link entries | 32 | Refused before unpacking |
+
+## 3. Test runs
+| Environment | Result |
+|---|---|
+| Windows 10, Git Bash `sh install.sh` | 34/34 pass |
+| Windows 10, Windows PowerShell 5.1 `install.ps1` | 33 pass, 1 skipped (test 13 is shell-only) |
+| CI on the branch (installer-tests, 5 configurations plus the offline release gate) | all pass (31 tests at that point; the 3 tests added after the review run in the release commit's CI) |
+| README doc-test, local (Windows PowerShell, and the macOS/Linux command under Git Bash) | install, update and tampered-archive refusal pass |
+| README doc-test on CI (Ubuntu `sh`, macOS `zsh`, Windows PowerShell) | Ubuntu and Windows passed on the first run; the macOS install itself succeeded, but the harness looked for the unpacked folder in the wrong place. Harness fixed |
+
+The release gate (`tests/release_check.py check`) must pass on the release commit: it requires green CI for both
+workflows on that commit and scans the tracked files, the published history, the release archives and the CI logs.
+
+## 4. Independent review [V]
+One independent code review of the installer diff (atomic swap, links and junctions, errexit, marker semantics,
+update security). Findings and resolutions:
+
+| Finding | Resolution |
+|---|---|
+| Git Bash `tar` turns link entries in an archive into real copies, bypassing the post-unpack link check | Fixed: archives with any non-file, non-folder entry are refused before unpacking (both installers); test 32 |
+| Attestation lookup by the downloaded file's digest can't catch a substituted archive (a 404 was reported as "not available") | Fixed: from v1.0.1 on, a missing attestation aborts when `gh` can query GitHub; test 28 |
+| Stale-staging cleanup deleted the moved-aside copy if putting it back failed | Fixed: the copy is kept and reported; it's removed only when the installed copy is intact; test 33 |
+| After an interrupted swap, `update --from-release` / `check-update` said ADM wasn't installed | Fixed: interruptions are repaired (update) or reported (check-update) first; test 33 |
+| The swap falls back to copy-and-delete when the skills folder is a link to another file system | Mitigated: the shell installer stages next to the resolved skills folder; PowerShell refuses a cross-volume move (fails safe). Not tested |
+| No lock against two runs at once | Partly mitigated: a swap that would nest into a concurrently recreated folder is detected and undone. No lock; running two installers at once is unsupported |
+| Failed backups left partial folders; a damaged newest kept copy blocked rollback; local-time stamps | Fixed: failed backups are removed, rollback and retention use the newest intact copy, stamps are UTC |
+| Links inside the skill folder were skipped (shell) or followed (PowerShell) | Fixed: both list them as changes and never follow them; backups copy regular files only |
+| PowerShell release output was held back until the end; HTTPS after redirects depended on the runtime | Fixed: output streams; the final address of each download must be HTTPS |
+
+## 5. Not verified in 1.0.1
+- **Codex reading `~/.agents/skills` from a real home folder with a real model (I11).** It needs a separate OS
+  account, which hasn't been set up. NOT VERIFIED.
+- **PowerShell 7** ran in CI only (no local copy).
+- **Two installer runs at the same time**, and a skills folder linked to another file system. NOT VERIFIED.
+- **Desktop apps and IDE extensions** of both providers (unchanged from 1.0.0) [A].
+
 # Release 1.0.0
 
 Tested on 2026-12-04. Static checks and real-model invocation tests are reported separately. (This section

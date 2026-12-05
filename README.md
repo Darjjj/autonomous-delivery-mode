@@ -107,8 +107,8 @@ command leaves it in your temporary folder; any extracted v1.0.1 or later releas
 | Remove ADM | `... install.ps1 uninstall` | `sh install.sh uninstall` |
 
 `update -FromRelease` downloads the latest stable release from this repository only, checks it against
-`SHA256SUMS`, verifies its GitHub build attestation when the GitHub CLI (`gh`) is installed (and says so when it
-isn't), then swaps it in atomically and keeps the previous version for `rollback`. It never runs the downloaded
+`SHA256SUMS`, and, when the GitHub CLI (`gh`) is installed and signed in, requires a valid GitHub build attestation
+(it says so plainly when it can't check), then swaps it in atomically and keeps the previous version for `rollback`. It never runs the downloaded
 scripts, and it refuses to overwrite files you edited. Details: [docs/INSTALL.md](docs/INSTALL.md#update).
 
 **Or update with one command from anywhere:**

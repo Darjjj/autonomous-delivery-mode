@@ -102,14 +102,17 @@ sha() {
   elif command -v shasum >/dev/null 2>&1; then shasum -a 256 < "$1" | cut -d' ' -f1
   else openssl dgst -sha256 < "$1" | sed 's/.*= *//'; fi
 }
-# "<sha256> <relative path>" for every file in a folder except the marker, sorted bytewise.
+# "<sha256> <relative path>" for every file in a folder except the marker, sorted bytewise. A link inside the folder
+# is listed as "link <path>" and never followed, so it shows up as a change instead of being read through.
 manifest() {
-  (cd "$1" && find . -type f ! -name "$MARKER" | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r f; do
-    printf '%s %s\n' "$(sha "$f")" "$f"
+  (cd "$1" && find . \( -type f -o -type l \) ! -name "$MARKER" | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r f; do
+    if [ -L "$f" ]; then printf 'link %s\n' "$f"; else printf '%s %s\n' "$(sha "$f")" "$f"; fi
   done)
 }
+files_manifest() { manifest "$1" | sed '/^link /d'; }
 has() { grep -Eq "$1" "$2" 2>/dev/null; }
-recorded() { sed -n 's/^file=//p' "$1/$MARKER"; }
+# The recorded manifest, sorted by path like manifest() (installers before 1.0.1 did not all write the same order).
+recorded() { sed -n 's/^file=//p' "$1/$MARKER" | LC_ALL=C sort -t' ' -k2; }
 ours() { [ -f "$1/$MARKER" ] && grep -q "^dist=$DIST\$" "$1/$MARKER"; }
 marker_version() { sed -n 's/^version=//p' "$1/$MARKER" 2>/dev/null | head -n 1; }
 created_lines() { sed -n '/^created=/p' "$1/$MARKER"; }
@@ -139,7 +142,7 @@ clean_text() { tr -d '\000-\010\013-\037\177'; }
 # atomic, so two runs in the same second never share a folder.
 new_dir() {
   mkdir -p "$1" || return 1
-  nd_stamp=$(date +%Y%m%d-%H%M%S); nd_n=1
+  nd_stamp=$(date -u +%Y%m%d-%H%M%S); nd_n=1
   while [ "$nd_n" -lt 1000 ]; do
     nd_d="$1/$2$nd_stamp-$(printf '%02d' "$nd_n")$3"
     if mkdir "$nd_d" 2>/dev/null; then printf '%s' "$nd_d"; return 0; fi
@@ -180,9 +183,20 @@ write_marker() { # $1 = folder, $2 = created= lines, $3 = version
   } > "$1/$MARKER"
 }
 
-backup_copy() { # $1 = folder to copy, $2 = new backup folder; the copy is checked file by file
-  cp -R "$1" "$2/adm" && [ "$(manifest "$1")" = "$(manifest "$2/adm")" ]
+copy_files() { # $1 -> $2: regular files only; links are neither followed nor copied
+  (cd "$1" && find . -type f) | while IFS= read -r cf_f; do
+    mkdir -p "$2/$(dirname "$cf_f")" && cp "$1/$cf_f" "$2/$cf_f" || exit 1
+  done
 }
+backup_copy() { # $1 = folder to copy, $2 = new backup folder (removed again if the copy fails); checked file by file
+  if ! mkdir "$2/adm" || ! copy_files "$1" "$2/adm" || [ "$(files_manifest "$1")" != "$(files_manifest "$2/adm")" ]; then
+    rm -rf "$2"; return 1
+  fi
+  bc_links=$(manifest "$1" | sed -n 's/^link //p' | tr '\n' ' ')
+  [ -n "$bc_links" ] && say "  note: links inside $1 were not backed up (what they point to is outside it): $bc_links"
+  return 0
+}
+valid_copy() { ours "$1" && ! is_link "$1" && [ "$(manifest "$1")" = "$(recorded "$1")" ]; }
 force_backup() { # $1 = folder, $2 = label. Backups of edited or foreign copies are never deleted automatically.
   if [ "$dry" = 1 ]; then say "  (dry run) back up $1 to $backups/"; return 0; fi
   fb_d=$(new_dir "$backups" "" "-$2") || { say "ERROR $2: could not create a backup folder in $backups. Nothing was changed."; return 1; }
@@ -193,23 +207,32 @@ keep_previous() { # $1 = folder, $2 = label: the copy that rollback restores
   kp_d=$(new_dir "$backups/previous/$2" "" "") || return 1
   backup_copy "$1" "$kp_d"
 }
-prune_previous() { # keep the newest KEEP_PREVIOUS copies per provider
-  pp_root="$backups/previous/$1"
-  [ -d "$pp_root" ] || return 0
-  ls -1 "$pp_root" | grep -E '^[0-9]{8}-[0-9]{6}-[0-9]+$' | LC_ALL=C sort -r | sed "1,${KEEP_PREVIOUS}d" \
-    | while IFS= read -r pp_x; do rm -rf "${pp_root:?}/$pp_x"; done
-}
-newest_previous() { # prints the newest kept copy for a label, if any
+previous_dirs() { # the kept copies for a label, newest first
   [ -d "$backups/previous/$1" ] || return 0
-  np_x=$(ls -1 "$backups/previous/$1" | grep -E '^[0-9]{8}-[0-9]{6}-[0-9]+$' | LC_ALL=C sort -r | head -n 1)
-  [ -n "$np_x" ] && [ -d "$backups/previous/$1/$np_x/adm" ] && printf '%s' "$backups/previous/$1/$np_x"
+  ls -1 "$backups/previous/$1" | grep -E '^[0-9]{8}-[0-9]{6}-[0-9]+$' | LC_ALL=C sort -r
+}
+prune_previous() { # keep the newest KEEP_PREVIOUS intact copies per provider; damaged ones don't count
+  pp_root="$backups/previous/$1"; pp_n=0
+  for pp_x in $(previous_dirs "$1"); do
+    if [ "$pp_n" -lt "$KEEP_PREVIOUS" ] && valid_copy "$pp_root/$pp_x/adm"; then pp_n=$((pp_n + 1))
+    else rm -rf "${pp_root:?}/$pp_x"; fi
+  done
+}
+newest_previous() { # prints the newest intact kept copy for a label, if any
+  for np_x in $(previous_dirs "$1"); do
+    if valid_copy "$backups/previous/$1/$np_x/adm"; then printf '%s' "$backups/previous/$1/$np_x"; return 0; fi
+  done
   return 0
 }
 
 # Staging happens next to the provider's skills folder (for example ~/.claude/.adm-staging-...), never inside it,
 # so no provider can discover a second "adm" skill while an update is in progress. Same parent folder, so the
 # final step is a rename on one file system.
-stage_root() { dirname "$(dirname "$1")"; }
+stage_root() {
+  sr_p=$(dirname "$1")
+  if [ -d "$sr_p" ]; then sr_p=$(cd "$sr_p" && pwd -P); fi
+  dirname "$sr_p"
+}
 make_stage() { # $1 = target; prints the staging folder
   ms_d=$(new_dir "$(stage_root "$1")" ".adm-staging-" "") || return 1
   printf 'target=%s\n' "$1" > "$ms_d/.adm-staging" || return 1
@@ -222,14 +245,29 @@ cleanup_stale() { # $1 = target, $2 = label: finish or remove what an interrupte
     [ -f "$cl_s/.adm-staging" ] || continue
     [ "$(sed -n 's/^target=//p' "$cl_s/.adm-staging")" = "$1" ] || continue
     if [ "$dry" = 1 ]; then say "  (dry run) clean up the interrupted update at $cl_s"; continue; fi
-    if ! present "$1" && [ -d "$cl_s/old" ] && ours "$cl_s/old"; then
-      if mv "$cl_s/old" "$1"; then say "recovered $2: an interrupted update had moved the installed copy aside; it was put back at $1"; fi
+    if [ -d "$cl_s/old" ] && ours "$cl_s/old"; then
+      if ! present "$1"; then
+        if mv "$cl_s/old" "$1"; then say "recovered $2: an interrupted update had moved the installed copy aside; it was put back at $1"
+        else say "WARNING $2: an interrupted update left the previous copy in $cl_s/old and it could not be put back; it was kept."; continue; fi
+      elif ! valid_copy "$1"; then
+        say "WARNING $2: an interrupted update left the previous copy in $cl_s/old, and $1 is not intact; both were kept."
+        say "  Run 'rollback', or move $cl_s/old back to $1 yourself. See $TROUBLE#an-update-was-interrupted"
+        continue
+      fi
     fi
     rm -rf "$cl_s"
   done
   return 0
 }
 
+nested() { # true (and undone) when mv put the new copy inside an existing target, i.e. another run was active
+  if [ ! -e "$1/new" ] && [ -f "$2/new/$MARKER" ]; then
+    mv "$2/new" "$1/new" 2>/dev/null
+    say "  another installer run changed $2 at the same time; run the installer again when it has finished."
+    return 0
+  fi
+  return 1
+}
 undo_created() { # removes, if empty, the parent folders a failed fresh install created (deepest first)
   printf '%s
 ' "$1" | sed -n 's/^created=//p' | while IFS= read -r uc_d; do [ -n "$uc_d" ] && rmdir "$uc_d" 2>/dev/null; done
@@ -342,8 +380,8 @@ deploy_one() {
       note "$dl: FAILED (swap); installed copy unchanged"; return 1
     fi
     if fault "after-move-old:$dl"; then say "(test) simulated interruption during the swap"; exit 9; fi
-    if fault "swap:$dl" || ! mv "$dst/new" "$dt"; then
-      if mv "$dst/old" "$dt"; then
+    if fault "swap:$dl" || ! mv "$dst/new" "$dt" || nested "$dst" "$dt"; then
+      if ! present "$dt" && mv "$dst/old" "$dt"; then
         rm -rf "$dst"; say "FAILED $dl: could not put v$dver in place. The previous version was restored."
         note "$dl: FAILED; previous version restored"
       else
@@ -353,7 +391,7 @@ deploy_one() {
       fi
       return 1
     fi
-  elif ! mv "$dst/new" "$dt"; then
+  elif ! mv "$dst/new" "$dt" || nested "$dst" "$dt"; then
     rm -rf "$dst"; undo_created "$dcreated"; say "FAILED $dl: could not put v$dver in place."; note "$dl: FAILED"; return 1
   fi
   rm -rf "$dst"
@@ -522,7 +560,11 @@ verify_checksum() { # $1 archive, $2 its file name, $3 SHA256SUMS file (unless -
   return 0
 }
 
-attestation_check() { # $1 archive. Fails only when an attestation exists and does not verify.
+# Releases from this version on are built in CI with a GitHub artifact attestation.
+FIRST_ATTESTED=1.0.1
+# $1 archive, $2 its version. When gh can query GitHub: a release that should have an attestation must have one
+# that verifies, otherwise the update is aborted. When gh is missing or can't query, that is disclosed.
+attestation_check() {
   ac_gh=""
   if [ -n "$test_gh" ]; then [ "$test_gh" != none ] && ac_gh=$test_gh
   elif [ -n "$test_source" ]; then
@@ -537,22 +579,29 @@ attestation_check() { # $1 archive. Fails only when an attestation exists and do
     checks="$checks; attestation NOT CHECKED (gh too old)"; return 0
   fi
   ac_digest=$(sha "$1" | tr 'A-F' 'a-f')
+  ac_found=0
   if ac_out=$("$ac_gh" api "repos/$REPO_SLUG/attestations/sha256:$ac_digest" 2>&1); then
-    if printf '%s' "$ac_out" | grep -q '"bundle"'; then
-      if "$ac_gh" attestation verify "$1" --repo "$REPO_SLUG" >/dev/null 2>&1; then
-        say "attestation: verified with gh attestation verify ($REPO_SLUG)"
-        checks="$checks; GitHub artifact attestation verified"; return 0
-      fi
-      say "ABORTED: this archive has a GitHub artifact attestation, but it did NOT verify. Nothing was changed."
-      say "  Do not install this file. See $TROUBLE#attestation-failed"
-      return 1
-    fi
-  elif ! printf '%s' "$ac_out" | grep -q '404'; then
+    printf '%s' "$ac_out" | grep -q '"bundle"' && ac_found=1
+  elif ! printf '%s' "$ac_out" | grep -q 'HTTP 404'; then
     say "NOTE: attestation not checked: gh could not query GitHub (not signed in, or offline)."
     checks="$checks; attestation NOT CHECKED (gh could not query GitHub)"; return 0
   fi
-  say "NOTE: no GitHub artifact attestation is published for this archive. Integrity rests on the checksum over HTTPS."
-  checks="$checks; attestation NOT AVAILABLE for this release"; return 0
+  if [ "$ac_found" = 1 ]; then
+    if "$ac_gh" attestation verify "$1" --repo "$REPO_SLUG" >/dev/null 2>&1; then
+      say "attestation: verified with gh attestation verify ($REPO_SLUG)"
+      checks="$checks; GitHub artifact attestation verified"; return 0
+    fi
+    say "ABORTED: this archive has a GitHub artifact attestation, but it did NOT verify. Nothing was changed."
+    say "  Do not install this file. See $TROUBLE#attestation-failed"
+    return 1
+  fi
+  if ! ver_lt "$2" "$FIRST_ATTESTED"; then
+    say "ABORTED: v$2 should have a GitHub artifact attestation, but none exists for this archive. Nothing was changed."
+    say "  The file may not be the official build. Do not install it. See $TROUBLE#attestation-failed"
+    return 1
+  fi
+  say "NOTE: v$2 was published before releases carried attestations. Integrity rests on the checksum over HTTPS."
+  checks="$checks; attestation NOT AVAILABLE for v$2"; return 0
 }
 
 archive_list() { # $1 archive: entry names, one per line
@@ -561,11 +610,17 @@ archive_list() { # $1 archive: entry names, one per line
     *) tar -tzf - < "$1" ;;
   esac
 }
+archive_kinds_ok() { # $1 archive: true when every entry is a regular file or a folder (no links or devices)
+  case "$1" in
+    *.zip) ! unzip -Z "$1" 2>/dev/null | grep -q '^[lbcps]' ;;
+    *) ak_l=$(tar -tvzf - < "$1" 2>/dev/null) && [ -n "$ak_l" ] && ! printf '%s\n' "$ak_l" | grep -q '^[^-d]' ;;
+  esac
+}
 unpack() { # $1 archive, $2 empty folder
   case "$1" in
     *.zip)
       if ! on_path unzip; then say "ERROR: 'unzip' is not installed; use the .tar.gz archive of the release instead."; return 1; fi
-      unzip -q "$1" -d "$2" ;;
+      unzip -q -o "$1" -d "$2" ;;
     *) (cd "$2" && tar -xzf -) < "$1" ;;
   esac
 }
@@ -583,6 +638,9 @@ open_release() { # $1 archive
   fi
   if printf '%s\n' "$or_list" | grep -Eq '(^|/)\.\.(/|$)|^/|\\|^[A-Za-z]:'; then
     say "REFUSED: $1 contains unsafe paths. Nothing was changed."; return 1
+  fi
+  if ! archive_kinds_ok "$1"; then
+    say "REFUSED: $1 contains links or other special entries; only files and folders are accepted. Nothing was changed."; return 1
   fi
   or_ver=${or_top#"$DIST-v"}
   if [ -n "${rel_ver:-}" ] && [ "$or_ver" != "$rel_ver" ]; then
@@ -629,6 +687,7 @@ release_update() {
   trap 'rm -rf "$tmp"' EXIT
   ru_targets=$(installed_targets); ru_any=0; ru_need=0; ru_oldest=""
   printf '%s\n' "$ru_targets" > "$tmp/targets"
+  while IFS= read -r ru_t; do cleanup_stale "$ru_t" "$(label_of "$ru_t")"; done < "$tmp/targets"
   while IFS= read -r ru_t; do
     present "$ru_t" || continue
     ru_any=1
@@ -649,7 +708,6 @@ release_update() {
     say "Updating from the archive $ru_archive"
     verify_checksum "$ru_archive" "$ru_name" "$(dirname "$ru_archive")/SHA256SUMS" || exit 1
     say "checksum: OK"
-    attestation_check "$ru_archive" || exit 1
     rel_ver=""
   else
     if [ -n "$test_source" ]; then say "Checking the TEST release source $test_source (tests only)"
@@ -665,9 +723,9 @@ release_update() {
     http_get "$(asset_url SHA256SUMS)" "$tmp/SHA256SUMS" || exit 1
     verify_checksum "$ru_archive" "$ru_name" "$tmp/SHA256SUMS" || exit 1
     say "checksum: OK"
-    attestation_check "$ru_archive" || exit 1
   fi
   open_release "$ru_archive" || exit 1
+  attestation_check "$ru_archive" "$rel_ver" || exit 1
   if [ -n "$ru_oldest" ] && is_major_change "$ru_oldest" "$rel_ver"; then
     say ""
     say "v$rel_ver is a new MAJOR version. Compatibility notes from its CHANGELOG:"
@@ -707,8 +765,17 @@ check_update() {
   say "Installed:"
   cu_oldest=""
   for cu_t in "$claude_t" "$agents_t" "$legacy_t"; do
-    if present "$cu_t" && ours "$cu_t"; then
-      cu_v=$(marker_version "$cu_t"); say "  $(label_of "$cu_t"): v$cu_v ($cu_t)"
+    cu_from=""
+    if present "$cu_t" && ours "$cu_t"; then cu_from=$cu_t; cu_note=""
+    elif ! present "$cu_t"; then
+      for cu_s in "$(stage_root "$cu_t")"/.adm-staging-*; do
+        if [ -f "$cu_s/.adm-staging" ] && [ "$(sed -n 's/^target=//p' "$cu_s/.adm-staging")" = "$cu_t" ] && ours "$cu_s/old"; then
+          cu_from="$cu_s/old"; cu_note=" - moved aside by an interrupted update; run update or rollback to restore it"
+        fi
+      done
+    fi
+    if [ -n "$cu_from" ]; then
+      cu_v=$(marker_version "$cu_from"); say "  $(label_of "$cu_t"): v$cu_v ($cu_t$cu_note)"
       { [ -z "$cu_oldest" ] || ver_lt "$cu_v" "$cu_oldest"; } && cu_oldest=$cu_v
     fi
   done
