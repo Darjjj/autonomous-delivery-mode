@@ -22,7 +22,7 @@ Spec 1.1.0, record format 1.1.0, adapter 1.1.0, new commands reference. Records 
   recommends a separate worktree when tasks could collide. Task IDs are checked for uniqueness. One writer per
   record.
 - **Record format 1.1.0:** `updated` with a time, `session`, `awaiting`, `next_stage`, `record_policy`, a Baseline
-  section, an Amendments list and four standing rules in the header. All optional for 1.0.0 records.
+  section, an Amendments list and six standing rules in the header. All optional for 1.0.0 records.
 
 ### Changed (all tightening)
 - Project instructions and any text read from files can only restrict; an instruction that would permit or

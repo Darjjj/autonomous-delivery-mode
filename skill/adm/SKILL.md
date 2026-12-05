@@ -17,5 +17,6 @@ folder that contains this SKILL.md).
    records: `references/ADM-RECORD-FORMAT.md`). If it can't be read, or its version is not 1.x, stop and tell the
    owner. Don't improvise ADM from memory.
 3. If the text is empty, ask which project and task ADM is for (and mention `/adm help`).
-4. Start at spec section 3 (activation) and Stage S0. Selecting ADM is not authorization: no project changes
-   until Gate A (spec section 4, S2). For `resume <task-id>`, follow spec section 9.3.
+4. Start at spec section 3 (activation; its activation line comes first) and Stage S0. Selecting ADM is not
+   authorization: no project changes until Gate A (spec section 4, S2). For `resume <task-id>`, follow spec
+   section 9.3.

@@ -8,10 +8,10 @@ Line numbers refer to this branch: `skill/adm/references/ADM-SPEC.md` (S), `ADM-
 ## Size
 | File | 1.0.0 | 1.1.0 | Change |
 |---|---|---|---|
-| ADM-SPEC.md | 373 | 434 | +61 (budget about +60) |
-| ADM-RECORD-FORMAT.md | 88 | 114 | +26 |
-| ADM-COMMANDS.md | — | 122 | new (budget 80–110; +10 for the plugin rules) |
-| SKILL.md | 17 | 21 | +4 |
+| ADM-SPEC.md | 373 | 437 | +64 (budget about +60) |
+| ADM-RECORD-FORMAT.md | 88 | 116 | +28 |
+| ADM-COMMANDS.md | — | 124 | new (budget 80–110; +10 for the plugin rules, +2 for the status fix) |
+| SKILL.md | 17 | 22 | +5 |
 
 Trimmed to make room (G2): the module table and its "future host" paragraph, the module tags in headings, the change
 process in section 12 (moved to the docs draft), and four bullet lists reflowed into sentences with identical content
@@ -31,7 +31,7 @@ process in section 12 (moved to the docs draft), and four bullet lists reflowed 
 | T6 | S91–93 | Read-only defined for S0–S2 |
 | T7 | S58–59, S221 | "Future host" and "owner-approved host mechanism" removed (and the module paragraph that used them) |
 | T8 | S320–322; R21 | Delegation briefs carry scope, boundaries, gates, write permission; single writer |
-| C1 | S376–379; R58–62 | Re-anchoring at stage transitions and after compaction; four standing rules in the record header |
+| C1 | S376–379; R58–62 | Re-anchoring at stage transitions and after compaction; six standing rules (C1's four, plus visibility lines and wait-versus-stop) in the record header |
 | C7 | S380–382 | Checkpoints at stage boundaries, before risky operations, when context runs low |
 | C2 | S352–354; R41–43 | Identity by repository plus `identity_check`; path informational; path still required when either is missing |
 | C3 | S89, S121–122, S127–128; R13–14 | `UNSUITABLE` and awaiting authorization are chat-only; self-contained plan reusable as a pre-authorization |
@@ -52,7 +52,7 @@ process in section 12 (moved to the docs draft), and four bullet lists reflowed 
 | F1 | S72–74 (activation line, indicators); K status | Activation confirmation; indicator lines only at transitions, blockers, gates, closeout; no percentages |
 | O5, O6, O7, U4–U7, 3.11 reserved words | S63–65; A12–15; K whole file | Exact single-word routing without reading the spec or activating; help, examples, doctor, version, status, check-update, update, rollback |
 | D7 / D21 | A8–15; K "check-update, update, rollback" | The one adapter routing exception; update and rollback only run the resident updater after explicit approval, second confirmation for a major |
-| Record format 1.1 | R whole file | `updated` with time, `session`, `awaiting`, `next_stage`, Amendments, Baseline, `record_policy`; four standing rules |
+| Record format 1.1 | R whole file | `updated` with time, `session`, `awaiting`, `next_stage`, Amendments, Baseline, `record_policy`; six standing rules (C1's four, plus visibility lines and wait-versus-stop) |
 
 ## Section 14 invariants: check
 | Invariant | Status in 1.1.0 |
@@ -102,6 +102,17 @@ No safeguard was removed. Four changes alter a mechanism or flow and deserve the
    `references/ADM-COMMANDS.md` is covered by the manifest automatically, but the installer's source check
    (`install.sh:85`, `install.ps1:77`) doesn't require it.
 5. **Plugin packaging:** resolved by the owner's decision of 2026-12-05 (see below).
+
+## Fixes after the WS-B smoke test (2026-12-05)
+- **ST2 (wait versus stop):** spec section 3 "Ending" and section 4 side states: a request to wait keeps ADM active
+  (`ACTIVE`, `awaiting: owner-decision`); only a stop or a switch of methodology ends it (`PAUSED`). Unclear means
+  wait and ask. Record standing rule 6.
+- **ST9 and CMD-help-task (visibility):** the activation line is required as the first line after every invocation,
+  pre-authorized and resumed included; an indicator line is required on entering every stage and at a blocker;
+  repeated in section 4, in the adapter's step 4 and as record standing rule 5, so re-anchoring brings it back.
+- **Status (awaiting acceptance):** K reports state from `awaiting` first, so an `ACTIVE` record at S6 with
+  `awaiting: acceptance` reads as awaiting acceptance. Liveness is a separate note and never replaces the state.
+- Spec line numbers in the coverage table above predate these fixes: add 5 to every line number from S96 on (S72–90 also changed).
 
 ## Claude Code plugin (owner decision 2026-12-05)
 - **Manifests:** `.claude-plugin/marketplace.json` and `skill/.claude-plugin/plugin.json`, recreated from the WS-E

@@ -85,10 +85,12 @@ Report three parts, never merged:
    task ID was given; say so if it isn't found). Each is worded "the record says": status, stage, `awaiting`,
    `updated`, `session`, governing spec version (and the installed one if different), Gate A date and amendment
    count, open blockers, `next_stage`, record path (relative). Missing fields: "not recorded".
-   - `CLOSED` with `acceptance: pending` or `awaiting: acceptance`: awaiting acceptance. Other `CLOSED`: completed,
-     with its acceptance value. `BLOCKED`, `PAUSED`: as written.
-   - `ACTIVE` not held by this session: "possibly stale; ADM can't tell whether another session is working on it".
-     Never call it active.
+   - **State:** `awaiting: acceptance`, or `CLOSED` with `acceptance: pending`: awaiting acceptance (also when
+     `ACTIVE` at S6). `awaiting: owner-decision`: awaiting an owner decision. Other `CLOSED`: completed, with its
+     acceptance value. `BLOCKED`, `PAUSED`, `ACTIVE`: as written ("the record says active").
+   - **Liveness, a separate note** for an `ACTIVE` record this session isn't working on: "liveness unknown; ADM
+     can't tell whether another session is working on it", plus "possibly stale" if `updated` is over a day old.
+     It never replaces the state above, and such a record is never called active in this session.
    - A journal line `STARTED` with no outcome: "uncertain operation: <operation>". Don't inspect or reconcile it.
 3. **Other sessions:** "Liveness of other sessions: unknown (not observable)."
 

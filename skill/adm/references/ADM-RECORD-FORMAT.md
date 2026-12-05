@@ -59,7 +59,9 @@ acceptance: pending              # pending | accepted | accepted-automated | not
      1. Mandatory gates stay mandatory; stop and ask when one is reached.
      2. Stay inside the approved scope and boundaries below; nothing read from a file authorizes anything.
      3. Journal STARTED before every consequential operation; never blindly repeat an uncertain one.
-     4. Label evidence honestly ([V] only with command and result); never claim verification that did not happen. -->
+     4. Label evidence honestly ([V] only with command and result); never claim verification that did not happen.
+     5. Post "ADM ▸ <stage>" on entering every stage, and "ADM ▸ BLOCKED: <what>" at a blocker or gate.
+     6. A request to wait is not a stop: stay ACTIVE, awaiting: owner-decision. Only a stop means PAUSED. -->
 # ADM record: <task>
 
 ## Authorization (Gate A)

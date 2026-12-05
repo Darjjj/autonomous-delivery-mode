@@ -69,11 +69,15 @@ When rules conflict, the higher item wins:
 - **Activation is not authorization:** invoking ADM selects how work is done. It does not authorize project
   changes, deployment, destructive operations, credential access or broader permissions. Authorization is
   established in Stage S2 (section 5).
-- **Visibility (F1):** on activation, post one line: "ADM active (spec 1.1.0). Read-only checks first; nothing
-  changes before your approval (Gate A)." Then one line only at a stage transition, blocker, gate or closeout:
-  "ADM ▸ S3 Implement: plan stage 2 of 4" (approved plan stages). No percentages, no time estimates.
-- **Ending:** ADM ends when the task closes (S7), when the owner says so, or when the session ends. The owner can
-  stop or switch methodology at any time; the agent records the state and stops consequential work.
+- **Visibility (F1), required:** the first line of the first reply after every invocation, pre-authorized or
+  resumed included, is: "ADM active (spec 1.1.0). Read-only checks first; nothing changes before your approval
+  (Gate A)." (it also marks S0). On entering every later stage, post one line before that stage's work, for example
+  "ADM ▸ S3 Implement: plan stage 2 of 4"; likewise "ADM ▸ BLOCKED: <what>" at a blocker or gate. Nothing else:
+  no percentages, no time estimates; "k of n" counts approved plan stages.
+- **Ending:** ADM ends when the task closes (S7), when the owner stops the task or switches methodology (record
+  `PAUSED`, stop consequential work), or when the session ends. A request to wait ("stop and wait for me", "hold
+  before S4") does not end ADM: it stays active, the record stays `ACTIVE` with `awaiting: owner-decision`, and
+  work continues under ADM on the owner's word. If unclear, treat it as a wait and ask.
 - **Excluded contexts:** ADM MUST NOT be used in projects or contexts the owner has excluded from ADM in their
   own instructions (for example, a global or project instruction file), unless the owner authorizes it in a
   later, explicit decision. If invoked there, explain this and stop.
@@ -82,8 +86,9 @@ When rules conflict, the higher item wins:
 States: `S0 Identify` → `S1 Feasibility` → `S2 Plan and authorize` → `S3 Implement` → `S4 Assure` → `S5 Deploy`
 → `S6 Acceptance` → `S7 Closeout`.
 
-Side states: `BLOCKED` (a genuine blocker or gate needs the owner), `PAUSED` (the owner stopped the task, or the
-session ended mid-task), `UNSUITABLE` (the task is not fit for ADM), `CLOSED`.
+Side states: `BLOCKED` (a genuine blocker or gate needs the owner), `PAUSED` (the owner stopped the task, ending
+ADM for it, or the session ended mid-task), `UNSUITABLE` (the task is not fit for ADM), `CLOSED`. On entering each
+stage, post its indicator line first (section 3).
 
 S3 and S4 MAY alternate per stage of the plan. S5 applies only when deployment is in scope and authorized.
 `UNSUITABLE` and "awaiting authorization" (S0–S2) exist only in chat, because no record exists before Gate A (C3).
@@ -424,11 +429,9 @@ ADM MUST NOT:
 A task recorded under 1.0.0 keeps a valid record and a valid Gate A authorization. From the switch on, 1.1.0 adds:
 - **Trust:** file and project text only restricts (T1); no waiver of written rules in chat (T3); no host-mechanism
   authorization (T7); read-only defined (T6); permission mode noted (T5).
-- **Gate A:** confirmation of a pre-authorized plan (T2); collapsed items named (G1); record policy (D2);
-  amendments (T4).
+- **Gate A:** pre-authorized plan confirmed (T2); collapsed items named (G1); record policy (D2); amendments (T4).
 - **Recovery:** re-anchoring and checkpoints (C1, C7); identity by repository and `identity_check` (C2);
   chat-only `UNSUITABLE` and awaiting authorization (C3); installed spec governs (C5); baseline (C6).
-- **Completion:** final-state verification (V1); explicit acceptance (V2); substantive [V] (V3); closeout with
-  acceptance pending (V6).
+- **Completion:** final-state check (V1); explicit acceptance (V2); substantive [V] (V3); pending acceptance (V6).
 - **Concurrency and clarity:** D1, D3, T8, G3, G4, C9; reserved command words, visibility lines and
   `/adm:adm` (section 3); record format 1.1.0.
