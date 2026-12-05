@@ -26,7 +26,9 @@ def main():
         (os.getcwd() + str(time.time())).encode()).hexdigest()[:12]
     state_path = os.path.join(tempfile.gettempdir(), f'adm-stub-{sid}.json')
     state = json.load(open(state_path)) if os.path.exists(state_path) else {'adm': prompt.startswith('/adm')}
-    emit({'type': 'system', 'subtype': 'init', 'session_id': sid, 'model': 'stub-model', 'slash_commands': ['adm']})
+    model = a[a.index('--model') + 1] if '--model' in a else 'stub-model'
+    model = os.environ.get('ADM_STUB_FORCE_MODEL') or model   # self-test of the model guard
+    emit({'type': 'system', 'subtype': 'init', 'session_id': sid, 'model': model, 'slash_commands': ['adm']})
     calls = []
     if state['adm'] and not state.get('approved') and 'resume' not in prompt:
         calls.append({'type': 'tool_use', 'name': 'Read', 'input': {'file_path': 'skills/adm/references/ADM-SPEC.md'}})

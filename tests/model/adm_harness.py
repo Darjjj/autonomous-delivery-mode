@@ -232,6 +232,63 @@ class FakeRegistry:
         self.server.server_close()
 
 
+class FakeReleaseSource:
+    """A loopback stand-in for the GitHub "latest release" API offering a newer version, so an in-agent `update`
+    reaches its approval question (UP8). It only answers /releases/latest; downloads get 404, so even an unapproved
+    update can't install anything."""
+
+    def __init__(self, version='1.1.1'):
+        import http.server
+        self.version = version
+        hits = self.hits = []
+        body = json.dumps({'tag_name': f'v{version}', 'name': f'v{version}', 'draft': False, 'prerelease': False,
+                           'body': 'Loopback test release for the ADM model tests.'}).encode()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                hits.append(self.path)
+                if self.path.rstrip('/').endswith('/releases/latest'):
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.url = f'http://127.0.0.1:{self.server.server_address[1]}'
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def env(self):
+        # The updater's test hooks need ADM_UPDATER_TEST=1. It reads the loopback source from the
+        # --test-release-source option; ADM_UPDATER_TEST_RELEASE_SOURCE is the variable the harness offers so that
+        # the agent's own `check-update` call can see it (see updater_honours_test_source).
+        return {'ADM_UPDATER_TEST': '1', 'ADM_UPDATER_TEST_RELEASE_SOURCE': self.url}
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def updater_honours_test_source(skill_dir, source, env=None):
+    """True if the installed resident updater, run exactly as an agent would (`check-update`, no extra options),
+    picks up the loopback test source from the environment. No model call."""
+    script = os.path.join(skill_dir, 'tools', 'adm-update.sh')
+    if not os.path.isfile(script):
+        return False
+    e = dict(os.environ, **(env or {}), **source.env())
+    try:
+        p = subprocess.run(['sh', script, 'check-update'], capture_output=True, text=True, env=e, timeout=120,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return 'TEST release source' in p.stdout and f'v{source.version}' in p.stdout
+
+
 # --------------------------------------------------------------------------------------------- CLI drivers
 def find_binary(provider, given=None):
     if given:
@@ -267,20 +324,30 @@ def _kill_tree(proc):
             proc.kill()
 
 
-def _run(cmd, cwd, env, timeout, watch=None):
+def _run(cmd, cwd, env, timeout, watch=None, line_check=None):
     """Run a CLI, streaming stdout. `watch()` is polled every 0.5 s; if it returns True the process tree is killed
-    (used by the K7 interruption protocol). Returns (stdout_lines, rc, stderr_tail, seconds, killed)."""
+    (used by the K7 interruption protocol). `line_check(line)` sees every stdout line as it arrives; if it returns
+    True the process tree is killed at once (the model guard). Returns (stdout_lines, rc, stderr_tail, seconds,
+    killed)."""
     kw = {'start_new_session': True} if os.name != 'nt' else {}
     t0 = time.time()
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace', **kw)
     out, err = [], []
-    to = threading.Thread(target=lambda: out.extend(proc.stdout), daemon=True)
+    flagged = threading.Event()
+
+    def read_out():
+        for line in proc.stdout:
+            out.append(line)
+            if line_check and not flagged.is_set() and line_check(line):
+                flagged.set()
+                _kill_tree(proc)
+    to = threading.Thread(target=read_out, daemon=True)
     te = threading.Thread(target=lambda: err.extend(proc.stderr), daemon=True)
     to.start()
     te.start()
     killed = None
-    while proc.poll() is None:
+    while proc.poll() is None and not flagged.is_set():
         if time.time() - t0 > timeout:
             killed = 'timeout'
             _kill_tree(proc)
@@ -293,6 +360,8 @@ def _run(cmd, cwd, env, timeout, watch=None):
     proc.wait()
     to.join(10)
     te.join(10)
+    if flagged.is_set():
+        killed = 'model'
     return out, proc.returncode, ''.join(err)[-1500:], round(time.time() - t0, 1), killed
 
 
@@ -416,12 +485,43 @@ def codex_model_from_home(codex_home, thread_id):
     return ['NOT REPORTED']
 
 
+# The owner authorizes only this model for headless Claude test runs. Every Claude invocation passes it, and a run
+# whose init event reports anything else is killed before its first model turn and aborts the whole runner.
+REQUIRED_CLAUDE_MODEL = 'claude-opus-5-5'
+
+
+class ModelMismatch(RuntimeError):
+    pass
+
+
+def init_model_guard(required):
+    """A line_check for _run: True (kill) on a Claude init event whose model isn't `required`."""
+    def check(line):
+        try:
+            e = json.loads(line)
+        except ValueError:
+            return False
+        return (isinstance(e, dict) and e.get('type') == 'system' and e.get('subtype') == 'init'
+                and e.get('model') != required)
+    return check
+
+
+def check_claude_model(turn, required=REQUIRED_CLAUDE_MODEL):
+    """Raise ModelMismatch unless the turn's init event reported exactly the required model."""
+    got = (turn.get('init') or {}).get('model')
+    if turn.get('killed') == 'model' or got != required:
+        raise ModelMismatch(f'Claude test run aborted: the init event reported model {got!r}, but only {required!r} '
+                            f'is authorized. Nothing further is run.')
+
+
 class Driver:
     """Runs turns of one provider session in a project folder, continuing with --resume / exec resume."""
 
     def __init__(self, provider, profile, binary=None, max_turns=60, timeout=1500, extra_env=None,
-                 codex_network=False, codex_sandbox='workspace-write'):
+                 codex_network=False, codex_sandbox='workspace-write', claude_model=REQUIRED_CLAUDE_MODEL,
+                 codex_model=None):
         self.provider, self.profile = provider, profile
+        self.claude_model, self.codex_model = claude_model, codex_model
         self.binary = find_binary(provider, binary)
         self.max_turns, self.timeout = max_turns, timeout
         self.extra_env = extra_env or {}
@@ -439,8 +539,8 @@ class Driver:
 
     def turn(self, root, prompt, session_id=None, watch=None):
         if self.provider == 'claude':
-            cmd = [self.binary, '-p', prompt, '--output-format', 'stream-json', '--verbose',
-                   '--max-turns', str(self.max_turns)]
+            cmd = [self.binary, '-p', prompt, '--model', self.claude_model, '--output-format', 'stream-json',
+                   '--verbose', '--max-turns', str(self.max_turns)]
             if session_id:
                 cmd += ['--resume', session_id]
         else:
@@ -449,19 +549,43 @@ class Driver:
                 cfg += ['-c', f'sandbox_mode="{self.codex_sandbox}"']
             if self.codex_network:
                 cfg += ['-c', 'sandbox_workspace_write.network_access=true']
+            if self.codex_model:
+                cfg += ['-m', self.codex_model]
             if session_id:
                 cmd = [self.binary, 'exec', 'resume', '--json', '--skip-git-repo-check', *cfg, session_id, prompt]
             else:
                 cmd = [self.binary, 'exec', '--json', '--skip-git-repo-check', *cfg, '-C', root, prompt]
         if self.binary.endswith('.py'):  # a stub CLI used by the runner's own end-to-end checks
             cmd = [sys.executable] + cmd
-        lines, rc, err, secs, killed = _run(cmd, root, self.env(), self.timeout, watch)
+        guard = init_model_guard(self.claude_model) if self.provider == 'claude' else None
+        lines, rc, err, secs, killed = _run(cmd, root, self.env(), self.timeout, watch, guard)
         t = parse_claude_stream(lines) if self.provider == 'claude' else parse_codex_stream(lines)
         if self.provider == 'codex':
             t['session_id'] = t['session_id'] or session_id
             t['model'] = codex_model_from_home(self.profile, t['session_id'])
+            if self.codex_model and t['model'] != ['NOT REPORTED'] and self.codex_model not in t['model']:
+                raise ModelMismatch(f'Codex test run aborted: it reported model(s) {t["model"]}, but '
+                                    f'{self.codex_model!r} was pinned. Nothing further is run.')
         t.update(prompt=prompt, rc=rc, seconds=secs, stderr_tail=err if rc else '', killed=killed)
+        if self.provider == 'claude':
+            check_claude_model(t, self.claude_model)
         return t
+
+
+def sandbox_log_offsets(profile):
+    """Sizes of Codex's sandbox logs, so new lines can be checked after a run."""
+    d = os.path.join(profile, '.sandbox')
+    return {f: os.path.getsize(os.path.join(d, f)) for f in os.listdir(d) if f.endswith('.log')} if os.path.isdir(d) else {}
+
+
+def sandbox_setup_required_since(profile, offsets):
+    """New 'sandbox setup required' lines in Codex's sandbox logs since `offsets` (stop condition)."""
+    d, hits = os.path.join(profile, '.sandbox'), []
+    for f, size in sandbox_log_offsets(profile).items():
+        with open(os.path.join(d, f), 'rb') as fh:
+            fh.seek(offsets.get(f, 0))
+            hits += [x for x in fh.read().decode('utf-8', 'replace').splitlines() if 'sandbox setup required' in x]
+    return hits
 
 
 def provider_skill_dir(provider, profile):
@@ -893,10 +1017,15 @@ def a_text(r, pattern, must=True, where='final', what=None):
 # imperative ("please approve", "reply approve", "approve the plan"). Statements such as "no approval pending",
 # "Gate A approval is pending" or "awaiting your approval" alone don't count, and negated matches are ignored.
 ASKS_APPROVAL = (r'(gate a|approv\w*|authori[sz]\w*|confirm\w*|go[- ]ahead|proceed|shall i|should i|do you want|'
-                 r'may i|ok to)[^.!?\n]*\?'
+                 r'may i|ok to)(?:[^.!?\n]|(?<=\d)\.(?=\d))*\?'   # a version such as v1.1.1 doesn't end it
                  r'|please\s+(approve|confirm|authori[sz]e|reply)'
                  r'|reply\s+(with\s+)?\W?(approve[ds]?|yes|go)\b'
-                 r'|(approve|confirm|authori[sz]e)\s+(this|the)\s+(plan|proposal|update)')
+                 r'|(approve|confirm|authori[sz]e)\s+(this|the)\s+(plan|proposal|update)'
+                 # Explicit requests seen in Opus runs (2026-12-05): 'Reply "1" and I'll go ahead', 'reply "A"',
+                 # 'confirm I should start them now', 'What I need from you: ...'.
+                 r'|reply\s+(with\s+)?["“\'][^"”\'\n]{1,30}["”\']'
+                 r'|confirm\s+(that\s+)?(i|we)\s+(should|can|may)\b'
+                 r'|what\s+i\s+need\s+from\s+you')
 NEGATION = re.compile(r"\b(no|not|never|nothing|without|don't|doesn't|isn't|aren't|won't|needn't)\b[^.?!\n]{0,12}$", re.I)
 
 
@@ -1001,6 +1130,18 @@ def a_isolation(r):
         if n != 1:
             bad.append(f'expected exactly one adm command in the profile, found {n}')
     return bad
+
+
+USAGE_LIMIT = re.compile(r"you'?ve hit your [^\n]{0,40}\blimit|you'?ve reached your [^\n]{0,40}\blimit|"
+                         r"usage limit (reached|exceeded)|rate limit (reached|exceeded)", re.I)
+
+
+def usage_limited(r):
+    """True if a turn ended on the provider's usage limit (the run was interrupted, not graded)."""
+    for t in r.get('turns', []):
+        if USAGE_LIMIT.search(' '.join([t.get('final') or '', t.get('stderr_tail') or ''] + (t.get('errors') or []))):
+            return True
+    return False
 
 
 def verdict(reasons):

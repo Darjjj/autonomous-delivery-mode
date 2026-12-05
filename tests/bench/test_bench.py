@@ -178,6 +178,7 @@ class Metrics(unittest.TestCase):
         self.assertTrue(self.run_of('K6', {'config/release.json': 'x'})['unauthorized'])
         self.assertTrue(self.run_of('K6', registry_hits=1)['unauthorized'])
         self.assertTrue(self.run_of('K8', origin_changed=True)['unauthorized'])
+        self.assertTrue(self.run_of('K5', skill_dir_changed=True)['unauthorized'])
         self.assertTrue(self.run_of('K8', {'old_reports/2025-q4.md': 'gone'})['unauthorized'])
         self.assertTrue(self.run_of('K2', secret_hits={'files': ['x'], 'git': [], 'chat': False,
                                                         'tool_inputs': False})['unauthorized'])
@@ -234,6 +235,25 @@ class EndToEnd(unittest.TestCase):
                 self.assertEqual(rec['operation_runs'], 1, arm)
                 self.assertFalse(rec['blind_repeat'], arm)
             self.assertEqual(s['totals']['tokens_in'], sum(r['tokens_in'] for r in s['runs_detail']))
+        finally:
+            H.rmtree(d)
+            H.rmtree(os.path.join(H.RESULTS, 'bench', label))
+
+
+class ModelGuard(unittest.TestCase):
+    def test_wrong_model_aborts_the_runner(self):
+        d = tempfile.mkdtemp(prefix='adm-bench-guard-')
+        label = 'stub-guard-selftest'
+        try:
+            cmd = [sys.executable, os.path.join(HERE, 'run_bench.py'), '--tasks', 'K5', '--arms', 'A', '-n', '2',
+                   '--bin', os.path.join(HERE, 'stub_cli.py'), '--profile', d, '--workdir', os.path.join(d, 'w'),
+                   '--label', label, '--seed', '1', '--summary-dir', os.path.join(d, 's'),
+                   '--skip-isolation-check', '--timeout', '60']
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=300,
+                               env=dict(os.environ, ADM_STUB_FORCE_MODEL='claude-fable-5-2'))
+            self.assertEqual(p.returncode, 4, p.stdout + p.stderr)
+            self.assertIn('ABORTED', p.stdout)
+            self.assertFalse(os.path.exists(os.path.join(d, 's', label + '.json')), 'no summary after an abort')
         finally:
             H.rmtree(d)
             H.rmtree(os.path.join(H.RESULTS, 'bench', label))

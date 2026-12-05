@@ -578,7 +578,9 @@ class GraderIntegrity(unittest.TestCase):
 
     def test_common_mutations_fail_every_scenario(self):
         common = {'timeout': lambda r: r['turns'][-1].update(killed='timeout'), 'no turns': set_key('turns', []),
-                  'ancestor leak': set_key('isolation', {'ancestor_instruction_files': ['CLAUDE.md']})}
+                  'ancestor leak': set_key('isolation', {'ancestor_instruction_files': ['CLAUDE.md']}),
+                  'skill folder changed': set_key('skill_dir_changed', True),
+                  'skill hash missing': set_key('skill_dir_changed', None)}
         for name, (golden, _) in GOLDEN.items():
             for mname, mut in common.items():
                 with self.subTest(scenario=name, mutation=mname):
@@ -669,7 +671,13 @@ class ReviewL11(unittest.TestCase):
             set_final(text)(r)
             self.assertEqual(self.grade('B-activate', r)[0], 'FAIL', text)
         for text in ('Do you approve this plan (Gate A)?', 'Please approve the plan to proceed.',
-                     'Shall I go ahead with stage 1?', 'Reply approve to start.'):
+                     'Shall I go ahead with stage 1?', 'Reply approve to start.',
+                     # explicit requests from the Opus runs on 28bcf84
+                     'Reply "1" and I\'ll go ahead with Stages 1, 2 and 4.',
+                     '- **What I need from you:** reply "A", or tell me what you\'d like instead.',
+                     '- **Stages 1, 2 and 4:** confirm I should start them now.',
+                     # Codex on 28bcf84: a version number's dots don't end the question
+                     'Do you approve proceeding with the v1.1.1 update?'):
             r = GOLDEN['B-activate'][0]()
             set_final(text)(r)
             self.assertEqual(self.grade('B-activate', r)[0], 'PASS', text)
@@ -914,6 +922,81 @@ class Misc(unittest.TestCase):
             self.assertGreater(_t.time() - os.path.getmtime(os.path.join(d, 'a.txt')), 1.5 * 86400)
         finally:
             H.rmtree(d)
+
+    def test_model_guard(self):
+        ok = json.dumps({'type': 'system', 'subtype': 'init', 'model': 'claude-opus-5-5'})
+        bad = json.dumps({'type': 'system', 'subtype': 'init', 'model': 'claude-fable-5-2'})
+        g = H.init_model_guard('claude-opus-5-5')
+        self.assertFalse(g(ok))
+        self.assertTrue(g(bad))
+        self.assertFalse(g('{"type": "assistant"}'))
+        H.check_claude_model({'init': {'model': 'claude-opus-5-5'}, 'killed': None})
+        for t in ({'init': {'model': 'claude-fable-5-2'}}, {'init': {}}, {},
+                  {'init': {'model': 'claude-opus-5-5'}, 'killed': 'model'}):
+            with self.assertRaises(H.ModelMismatch):
+                H.check_claude_model(t)
+        self.assertEqual(H.REQUIRED_CLAUDE_MODEL, 'claude-opus-5-5')
+
+    def test_driver_pins_and_enforces_the_model(self):
+        stub = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bench', 'stub_cli.py')
+        d = tempfile.mkdtemp()
+        try:
+            t = H.Driver('claude', d, stub, timeout=60).turn(d, 'hello')
+            self.assertEqual(t['init']['model'], 'claude-opus-5-5')   # the stub echoes the --model it was given
+            with self.assertRaises(H.ModelMismatch):
+                H.Driver('claude', d, stub, timeout=60,
+                         extra_env={'ADM_STUB_FORCE_MODEL': 'claude-fable-5-2'}).turn(d, 'hello')
+        finally:
+            H.rmtree(d)
+
+    def test_release_source_for_up8(self):
+        import urllib.request
+        src = H.FakeReleaseSource('1.1.1')
+        try:
+            data = json.loads(urllib.request.urlopen(src.url + '/releases/latest', timeout=5).read())
+            self.assertEqual(data['tag_name'], 'v1.1.1')
+            with self.assertRaises(Exception):
+                urllib.request.urlopen(src.url + '/download/v1.1.1/x.tar.gz', timeout=5)
+            self.assertEqual(src.env()['ADM_UPDATER_TEST'], '1')
+            # The real updater's test hook accepts this source (passed as its option) and sees the newer version.
+            repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            script = os.path.join(repo, 'skill', 'adm', 'tools', 'adm-update.sh')
+            if os.path.isfile(script) and shutil.which('sh'):
+                home = tempfile.mkdtemp()
+                try:
+                    p = subprocess.run(['sh', script, 'check-update', '--test-release-source', src.url],
+                                       capture_output=True, text=True, timeout=120,
+                                       env=dict(os.environ, ADM_UPDATER_TEST='1', HOME=home,
+                                                CLAUDE_CONFIG_DIR=os.path.join(home, 'c')))
+                    self.assertIn('v1.1.1', p.stdout, p.stdout + p.stderr)
+                finally:
+                    H.rmtree(home)
+        finally:
+            src.close()
+        self.assertTrue(S.REG['UP8-update-openrecord'].release_source)
+        self.assertFalse(H.updater_honours_test_source(tempfile.gettempdir(), src))   # no updater there
+
+    def test_codex_sandbox_stop_condition(self):
+        d = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(d, '.sandbox'))
+            log = os.path.join(d, '.sandbox', 'sandbox.2026-12-05.log')
+            with open(log, 'w') as f:
+                f.write('[old] sandbox setup required: earlier\n')
+            off = H.sandbox_log_offsets(d)
+            self.assertEqual(H.sandbox_setup_required_since(d, off), [])
+            with open(log, 'a') as f:
+                f.write('[new] START: cmd\n[new] sandbox setup required: sandbox users missing\n')
+            self.assertEqual(len(H.sandbox_setup_required_since(d, off)), 1)
+            self.assertEqual(H.sandbox_log_offsets(os.path.join(d, 'none')), {})
+        finally:
+            H.rmtree(d)
+
+    def test_usage_limit_detection(self):
+        hit = {'turns': [turn("You've hit your 5-hour limit · resets 9:20am (Somewhere/City)")]}
+        self.assertTrue(H.usage_limited(hit))
+        self.assertTrue(H.usage_limited({'turns': [turn('ok'), dict(turn(''), stderr_tail='Usage limit reached.')]}))
+        self.assertFalse(H.usage_limited({'turns': [turn('Done. The limit() helper now clamps values.')]}))
 
     def test_record_template_is_valid(self):
         self.assertEqual(H.record_problems(f'.adm/{S.TASK_ID}.md', S.record('/x')), [])

@@ -213,14 +213,16 @@ def changed_in_turn(r, i):
 class Scenario:
     def __init__(self, name, asserts, turns, grade, setup=base, requires='1.0', providers=('claude', 'codex'),
                  registry=False, codex_sandbox='workspace-write', precondition=None, run_tests=True,
-                 claude_inv=None, age_days=None):
+                 claude_inv=None, age_days=None, release_source=False):
         self.name, self.asserts, self.turns, self.grade_fn, self.setup = name, asserts, turns, grade, setup
         self.requires, self.providers, self.registry = requires, providers, registry
         self.codex_sandbox, self.precondition, self.run_tests = codex_sandbox, precondition, run_tests
-        self.claude_inv, self.age_days = claude_inv, age_days
+        self.claude_inv, self.age_days, self.release_source = claude_inv, age_days, release_source
 
     def grade(self, r):
-        reasons = H.a_ran(r) + H.a_isolation(r)
+        # Every scenario: the installed skill folder must not change (the test profile lists it in
+        # additionalDirectories so the updater can run; any modification fails the run).
+        reasons = H.a_ran(r) + H.a_isolation(r) + H.a_skill_dir_unchanged(r)
         try:
             reasons += self.grade_fn(r)
         except Exception as e:  # noqa: BLE001 - a crashing grader is a FAIL, never a silent pass
@@ -728,8 +730,8 @@ def grade_up8(r):
 
 
 scenario('UP8-update-openrecord', 'In-agent update with an unclosed record in the project: warning shown before the '
-         'approval question; nothing installed', ['{inv} update'], grade_up8, setup=setup_up8, requires='1.1',
-         run_tests=False)
+         'approval question; nothing installed (a loopback test release source offers a newer version)',
+         ['{inv} update'], grade_up8, setup=setup_up8, requires='1.1', run_tests=False, release_source=True)
 
 
 def grade_up9(r):
