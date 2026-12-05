@@ -82,7 +82,24 @@ update security). Findings and resolutions:
 | PowerShell release output was held back until the end; HTTPS after redirects depended on the runtime | Fixed: output streams; the final address of each download must be HTTPS |
 | Confirmation pass on the fixes: a doctored `--from-zip` archive labelled v1.0.0 (before attestations) skipped the attestation rule | Fixed: an archive claiming a version before 1.0.1 must match the official archive's SHA-256 (only v1.0.0 exists); test 28. The real v1.0.0 asset is still accepted (checked by hand in both installers) |
 
-## 5. Not verified in 1.0.1
+## 5. Published release [V]
+Checked after the `release` workflow published v1.0.1 from tag `v1.0.1` (commit `e5cea9f`):
+- **Assets:** `autonomous-delivery-mode-v1.0.1.tar.gz` (SHA-256 `4b6349236c9f8dbd5698e9b18f4131300aa417676053102b2b4c82b6fc897d9f`),
+  `autonomous-delivery-mode-v1.0.1.zip` (`fbf7c0bbeaa5b6e09b670322bdcd90307fbb83fa76d91f35749b5cdb359b8f82`) and
+  `SHA256SUMS` (`0c9a07f0f2193d794023df1331abd59af2cfd35a3aeeaa3055bcfb3b03916342`). Downloaded files match
+  `SHA256SUMS`.
+- **Reproducibility:** a local `git archive` build of the tag gives a byte-identical `.tar.gz`; the `.zip` has
+  identical contents (all 33 files), with different container metadata from a different git version.
+- **Provenance:** `gh attestation verify` passes for both archives and `SHA256SUMS`.
+- **Skill folder:** the four files in the published archive are byte-identical to v1.0.0.
+- **Real update path:** in throwaway home folders, a copy installed by the v1.0.0 installer was updated with
+  `update --from-release` against GitHub (shell installer: Claude Code and Codex; PowerShell 5.1: Claude Code).
+  Checksum and attestation were verified, both providers reported "updated v1.0.0 -> v1.0.1", and both the 1.0.1 and
+  the 1.0.0 installers then reported `VERIFY: PASS`. PowerShell `rollback` returned to v1.0.0 and verified.
+- **README Quick Start, live:** the `doc-test` workflow with `live=true` ran the README install and update commands
+  unchanged against the published release on Ubuntu (`sh`), macOS (`zsh`) and Windows (PowerShell): all pass.
+
+## 6. Not verified in 1.0.1
 - **Codex reading `~/.agents/skills` from a real home folder with a real model (I11).** It needs a separate OS
   account, which hasn't been set up. NOT VERIFIED.
 - **PowerShell 7** ran in CI only (no local copy).
