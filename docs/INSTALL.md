@@ -99,7 +99,31 @@ Start a **new** session; already-open sessions don't see new skills. Then type `
 `$adm <task>` (Codex). In Codex you can also pick it from `/skills`. See [QUICKSTART.md](QUICKSTART.md).
 
 ## Update
-From v1.0.1 on you don't need to download releases by hand. In any extracted v1.0.1 (or later) folder:
+Updates are always your decision: ADM never updates itself or checks in the background.
+
+**From inside the agent (v1.1.0 and later):** `/adm check-update` shows what's available; `/adm update` shows the
+same summary, warns about open task records, asks for your approval, and then runs the resident updater. `/adm
+rollback` works the same way. The agent never moves files itself, and it prints the terminal command when it can't
+run the updater (sandbox, no network, denied permission).
+
+**The resident updater** is installed with the skill: `tools/adm-update.sh` (macOS, Linux, Git Bash) and
+`tools/adm-update.ps1` (Windows) in each installed `adm` folder. It is the same program as the installer, covered by
+the install marker like every other skill file. Actions: `version` (offline), `check-update`, `update` (the latest
+release; `--from-zip FILE` for an archive you downloaded), `rollback` (`--dry-run` shows what it would restore),
+`verify` and `doctor`. It updates every installed copy (Claude Code and Codex), whichever copy you run it from.
+
+| You want to | Windows | macOS / Linux |
+|---|---|---|
+| Installed versions | `powershell -ExecutionPolicy Bypass -File $HOME\.claude\skills\adm\tools\adm-update.ps1 version` | `sh ~/.claude/skills/adm/tools/adm-update.sh version` |
+| Update to the latest release | `... adm-update.ps1 update` | `sh ~/.claude/skills/adm/tools/adm-update.sh update` |
+| Undo the last update | `... adm-update.ps1 rollback` | `sh ~/.claude/skills/adm/tools/adm-update.sh rollback` |
+
+The updater replaces its own folder safely: the shell version runs from a temporary copy of itself, the swap is a
+single rename, and if anything fails the previous folder (with its updater) stays in place. The previous version is
+kept in `~/.adm-backups/previous/`, together with its updater, so `rollback` keeps working even if an update was
+interrupted ([TROUBLESHOOTING.md](TROUBLESHOOTING.md#the-resident-updater-is-missing-after-an-interrupted-update)).
+
+**From a release folder** (any extracted v1.0.1 or later release; this is also how v1.0.0 copies migrate):
 
 | You want to | Windows (`...` = `powershell -ExecutionPolicy Bypass -File .\install.ps1`) | macOS / Linux |
 |---|---|---|
@@ -153,6 +177,33 @@ archive and `SHA256SUMS` on any connection, put them in one folder, and run `upd
 ADM never checks for updates by itself. An installed copy keeps working indefinitely, with or without access to
 this repository.
 
+## Claude Code plugin
+The plugin is an optional channel for Claude Code; the install script stays the primary, cross-provider method.
+
+**Install:** in a Claude Code session, `/plugin marketplace add Darjjj/autonomous-delivery-mode`, then
+`/plugin install adm@autonomous-delivery-mode`, and restart Claude Code. In a terminal:
+`claude plugin marketplace add Darjjj/autonomous-delivery-mode`, then `claude plugin install adm@autonomous-delivery-mode`.
+Use **`/adm:adm`**: a project with its own `adm` skill or command takes over a bare `/adm` without telling you.
+
+**Updating is always your decision:**
+- Leave the marketplace's auto-update **off** (it is off by default for marketplaces you add yourself). If you turned
+  it on, turn it off again in `/plugin` under Marketplaces; the setting is
+  `extraKnownMarketplaces.autonomous-delivery-mode.autoUpdate` in Claude Code's `settings.json`. The installer's
+  `verify` warns when it is on.
+- To update, run `/plugin marketplace update autonomous-delivery-mode`, then `/plugin update adm@autonomous-delivery-mode`
+  (terminal: `claude plugin marketplace update autonomous-delivery-mode`, then
+  `claude plugin update adm@autonomous-delivery-mode`). Restart Claude Code to load the new version.
+- `/adm:adm update` and `/adm:adm rollback` don't change a plugin copy; they print the commands above. There is no
+  plugin rollback.
+
+**Uninstall:** `/plugin uninstall adm@autonomous-delivery-mode`, then `/plugin marketplace remove autonomous-delivery-mode`
+(terminal: `claude plugin uninstall ...`, `claude plugin marketplace remove ...`). Claude Code may leave an unused
+cache folder behind; it isn't loaded. Your `.adm/` task records are never touched.
+
+**One install per provider:** keep either the script copy or the plugin for Claude Code, not both
+([TROUBLESHOOTING.md](TROUBLESHOOTING.md#one-install-per-provider)). The installer reads Claude Code's plugin files to
+warn about this, and never edits, disables or removes a plugin install.
+
 ## Rollback
 `rollback` restores, per provider, the previous version kept by the last update, through the same staged swap, and
 rewrites the marker. The version it replaces is kept in turn, so running `rollback` again returns to it. Backups
@@ -172,6 +223,10 @@ Run `install.ps1 uninstall` or `sh install.sh uninstall` (`-Claude` / `-Codex` t
 | `skill/adm/SKILL.md` | The skill entry point (manual-only for Claude Code: `disable-model-invocation: true`) |
 | `skill/adm/agents/openai.yaml` | Codex metadata (manual-only for Codex: `allow_implicit_invocation: false`) |
 | `skill/adm/references/` | The specification and progress record format, bundled with the skill |
-| `install.ps1`, `install.sh` | Installers (install, update, check-update, rollback, verify/doctor, uninstall) |
+| `skill/adm/references/ADM-COMMANDS.md` | The read-only commands and the update commands (`/adm help`, `status`, ...) |
+| `skill/adm/tools/adm-update.sh`, `adm-update.ps1` | The installer and resident updater (installed with the skill) |
+| `install.ps1`, `install.sh` | Run the updater for the release folder they sit in (install, update, uninstall, ...) |
+| `skill/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` | The optional Claude Code plugin and its marketplace |
+| `.agents/plugins/marketplace.json` | Marks Codex plugin distribution as not available |
 | `VERSION` | Package version |
 | `tests/` | Installer tests, the release check, and the real-model test harness |

@@ -4,7 +4,7 @@
 `tests/test_install.py` runs the real installer against throwaway home folders. It hashes every file before and
 after to prove which files changed. The update tests use a local release source on 127.0.0.1 (the installer's
 test-only `--test-release-source` / `-TestReleaseSource` parameter, which accepts loopback addresses only), so
-nothing is downloaded from the internet. The 34 tests cover:
+nothing is downloaded from the internet. The 42 tests cover:
 
 | # | Behavior |
 |---|---|
@@ -42,6 +42,14 @@ nothing is downloaded from the internet. The 34 tests cover:
 | 32 | A release archive with link entries is refused before unpacking; nothing outside is pulled in |
 | 33 | After an interrupted swap, `check-update` and `update --from-release` still work; a moved-aside copy is kept unless the installed copy is intact |
 | 34 | A copy installed by one installer is verified and removed by the other (Windows, both installers) |
+| 35 | The resident updater (`skill/adm/tools`) is installed, covered by the marker, and refuses install/uninstall |
+| 36 | UP4 with the resident updater: `update` replaces its own folder; the new updater reports and rolls back |
+| 37 | UP2, UP5, UP6 and UP7 with the resident updater |
+| 38 | UP1, UP13 and UP15 with the resident updater |
+| 39 | UP3: after an interrupted swap, the updater kept with the previous version restores it; a failed attestation aborts |
+| 40 | A copy installed by the real v1.0.1 installer updates to a release with the resident updater and rolls back |
+| 41 | A Claude Code plugin copy next to a script copy is reported (coexistence, version mismatch, auto-update, disabled, plugin only, another plugin named adm) and never touched |
+| 42 | Different versions for Claude Code and Codex are reported |
 
 `ADM_INSTALLER_DIR=<folder>` runs the same tests against the installers in another folder, for example the v1.0.0
 installers, to show that a regression test fails before its fix.

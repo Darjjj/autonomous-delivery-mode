@@ -4,7 +4,23 @@ You need Claude Code and/or Codex installed, signed in, and started once (so its
 That setup isn't counted in the five minutes.
 
 ## Step 1: install
-Paste the install command for your system from the [README](../README.md#quick-start) into a terminal. It:
+There are two ways. Pick one per provider.
+
+| | Install script (recommended) | Claude Code plugin |
+|---|---|---|
+| Providers | Claude Code and Codex | Claude Code only |
+| Command | `/adm` (Claude Code), `$adm` (Codex) | `/adm:adm` |
+| Update | `/adm update` (asks first) or the resident updater in a terminal | the `/plugin` update commands, run by you |
+| Rollback | `/adm rollback` or the resident updater | not available |
+| Integrity check on update | SHA-256, plus the GitHub attestation when `gh` is present | the provider's own |
+
+**Plugin:** in a Claude Code session run `/plugin marketplace add Darjjj/autonomous-delivery-mode`, then
+`/plugin install adm@autonomous-delivery-mode`, restart Claude Code, and continue with step 2 using `/adm:adm`
+wherever this guide says `/adm`. Use `/adm:adm` and not `/adm` with the plugin: a project that has its own `adm`
+skill or command silently takes over a bare `/adm`.
+
+**Install script:** paste the install command for your system from the [README](../README.md#quick-start) into a
+terminal. It:
 1. downloads the release archive and its `SHA256SUMS` file from this repository's release page;
 2. stops with `CHECKSUM MISMATCH` (Windows) or `FAILED` (macOS/Linux) if the archive doesn't match, and installs
    nothing;
@@ -16,10 +32,10 @@ Looking for Claude Code and Codex:
   Claude Code: /home/you/.claude exists; 'claude' command on PATH
   Codex:       not found (no /home/you/.codex or /home/you/.agents folder, no 'codex' command)
   -> not installing for Codex (add --codex to install anyway)
-installed claude: /home/you/.claude/skills/adm (v1.0.1)
+installed claude: /home/you/.claude/skills/adm (v1.1.0)
 
 Result:
-  claude: installed v1.0.1
+  claude: installed v1.1.0
 Done. Start a NEW session, then type:  /adm <your task>  (Claude Code)  or  $adm <your task>  (Codex).
 ```
 If something looks wrong, run the installer's `doctor` action
@@ -30,7 +46,9 @@ Open your project and start a **new** Claude Code or Codex session. A session th
 a newly installed skill.
 
 ## Step 3: give ADM one small, checkable task
-Type `/adm` (Claude Code) or `$adm` (Codex), then the task. Good first tasks are small and easy to verify:
+Type `/adm` (Claude Code), `$adm` (Codex) or `/adm:adm` (Claude Code plugin), then the task. Not sure? Type
+`/adm help` or `/adm examples` first: these commands only print information and don't start ADM. Good first tasks are
+small and easy to verify:
 
 | Size | Example |
 |---|---|
@@ -59,5 +77,5 @@ step. The README has a [short decision table](../README.md#when-to-use-adm-and-w
 ## Next
 - More examples: [USAGE.md](USAGE.md)
 - What ADM can't guarantee: [LIMITATIONS.md](LIMITATIONS.md)
-- Updating later: `install.ps1 update -FromRelease` or `sh install.sh update --from-release`
-  ([INSTALL.md](INSTALL.md#update))
+- Updating later: `/adm check-update`, then `/adm update` (it asks before changing anything), or the resident
+  updater in a terminal ([INSTALL.md](INSTALL.md#update)). Start a new session after updating.

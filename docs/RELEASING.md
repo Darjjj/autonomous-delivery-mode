@@ -6,7 +6,16 @@ otherwise.
 
 ## Checklist
 1. **Scope.** The change is in `CHANGELOG.md` under the new version, and `VERSION` names it. For a 1.0.x release the
-   skill folder must stay byte-identical to v1.0.0 (the release check verifies it).
+   skill folder must stay byte-identical to v1.0.0. For later releases the release check verifies the skill folder's
+   required files, the manual-only flags and the version majors instead, and prints its git tree hash.
+   - **Bump the plugin version with every release:** `skill/.claude-plugin/plugin.json` `version` must equal
+     `VERSION` (the release check enforces it). Claude Code applies a plugin update only when that version changes.
+   - Keep `.agents/plugins/marketplace.json` at `"installation": "NOT_AVAILABLE"` and ship no `skill/.codex-plugin/`
+     while Codex distribution is deferred (the release check enforces both).
+   - Run `claude plugin validate --strict .` and `claude plugin validate --strict skill` in a throwaway
+     `CLAUDE_CONFIG_DIR`; both must pass.
+   - Before a release with plugin changes, do the interactive plugin check in a throwaway profile (marketplace add,
+     install, `/adm:adm help`, the `/plugin` screens with auto-update off, uninstall) and record it in VALIDATION.md.
 2. **Local tests.** `python tests/test_install.py` with `ADM_INSTALLER=sh`, `ps1` and, where available, `pwsh`. Add
    a test for every installer fix that fails before the fix and passes after it.
 3. **Push the branch.** CI runs `installer-tests` (five configurations, plus the offline release gate) and
