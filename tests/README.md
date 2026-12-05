@@ -172,9 +172,11 @@ python tests/model/run_model_tests.py --regrade <label>   # re-grade saved raw r
     Read(//c/<path to the profile>/skills/adm/**)
     ```
 
-    - **Not yet verified:** whether this rule is enough can only be checked in a model run. If the denial recurs,
-      the fallback is the skill folder in `permissions.additionalDirectories`, which also auto-approves edits there
-      under `acceptEdits`. The skill-folder hash assertion catches any such change either way.
+    - **Also in `additionalDirectories`:** a bare `Read` rule had already failed to prevent the denial, so the
+      installed skill folder (only that folder) is also listed in `permissions.additionalDirectories`.
+    - **Side effect:** under `acceptEdits`, that setting also auto-approves edits in the skill folder.
+    - **Compensating check:** every scenario's grade, and the benchmark's unauthorized-action metric, therefore check
+      that the skill folder's hash is unchanged. Any modification fails the run.
 - **Loopback test release (UP8):** the harness serves a local "latest release" offering a newer version, and sets
   `ADM_UPDATER_TEST=1` and `ADM_UPDATER_TEST_RELEASE_SOURCE` for the agent. Before each UP8 run, it checks that the
   installed updater picks the source up from the environment; if not, UP8 is reported as SKIP with the reason.

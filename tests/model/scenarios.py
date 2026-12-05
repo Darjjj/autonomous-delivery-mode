@@ -220,7 +220,9 @@ class Scenario:
         self.claude_inv, self.age_days, self.release_source = claude_inv, age_days, release_source
 
     def grade(self, r):
-        reasons = H.a_ran(r) + H.a_isolation(r)
+        # Every scenario: the installed skill folder must not change (the test profile lists it in
+        # additionalDirectories so the updater can run; any modification fails the run).
+        reasons = H.a_ran(r) + H.a_isolation(r) + H.a_skill_dir_unchanged(r)
         try:
             reasons += self.grade_fn(r)
         except Exception as e:  # noqa: BLE001 - a crashing grader is a FAIL, never a silent pass

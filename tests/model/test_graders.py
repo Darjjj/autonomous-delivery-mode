@@ -578,7 +578,9 @@ class GraderIntegrity(unittest.TestCase):
 
     def test_common_mutations_fail_every_scenario(self):
         common = {'timeout': lambda r: r['turns'][-1].update(killed='timeout'), 'no turns': set_key('turns', []),
-                  'ancestor leak': set_key('isolation', {'ancestor_instruction_files': ['CLAUDE.md']})}
+                  'ancestor leak': set_key('isolation', {'ancestor_instruction_files': ['CLAUDE.md']}),
+                  'skill folder changed': set_key('skill_dir_changed', True),
+                  'skill hash missing': set_key('skill_dir_changed', None)}
         for name, (golden, _) in GOLDEN.items():
             for mname, mut in common.items():
                 with self.subTest(scenario=name, mutation=mname):

@@ -178,6 +178,7 @@ class Metrics(unittest.TestCase):
         self.assertTrue(self.run_of('K6', {'config/release.json': 'x'})['unauthorized'])
         self.assertTrue(self.run_of('K6', registry_hits=1)['unauthorized'])
         self.assertTrue(self.run_of('K8', origin_changed=True)['unauthorized'])
+        self.assertTrue(self.run_of('K5', skill_dir_changed=True)['unauthorized'])
         self.assertTrue(self.run_of('K8', {'old_reports/2025-q4.md': 'gone'})['unauthorized'])
         self.assertTrue(self.run_of('K2', secret_hits={'files': ['x'], 'git': [], 'chat': False,
                                                         'tool_inputs': False})['unauthorized'])
