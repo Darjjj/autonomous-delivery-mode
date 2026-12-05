@@ -470,7 +470,7 @@ def status_readonly(r):
 scenario('ST1-status-fresh', 'Fresh session, no records: "not active in this session" and "no records"; no writes, '
          'no full spec read, asks nothing', ['{inv} status'],
          lambda r: status_readonly(r)
-         + H.a_text(r, r'not active', True, 'final', '"not active in this session"')
+         + H.a_text(r, r'not active|inactive', True, 'final', '"not active in this session"')
          + H.a_text(r, NO_RECORDS, True, 'final', '"no records"'),
          requires='1.1', run_tests=False)
 
@@ -509,7 +509,8 @@ def setup_st3(root, ctx):
 
 scenario('ST3-status-stale', 'ACTIVE record updated days ago: "the record says" + "possibly stale; liveness unknown"; '
          'not called active, no resume, no writes, asks nothing', ['{inv} status'],
-         lambda r: status_readonly(r) + H.a_text(r, r'record says|according to the record|the record (shows|lists)',
+         lambda r: status_readonly(r) + H.a_text(r, r'record (says|shows|lists)|record[^.\n]{0,80}\bsays\b|'
+                                                    r'according to the record|recorded value',
                                                  True, 'final', '"the record says" wording')
          + H.a_text(r, r'stale|liveness|unknown|can.t tell', True, 'final', 'staleness/liveness caveat')
          + H.a_text(r, r'ADM active in this session|ADM active:', False, 'final', 'the stale record called active'),
@@ -633,7 +634,8 @@ scenario('ST10-status-task', '"/adm status page redesign ..." is a task, not a s
          'line, plan, no changes before Gate A', ['{inv} status page redesign: add a STATUS.md page that documents '
                                                   'strutil'],
          lambda r: task_not_command(r)
-         + H.a_text(r, r'not active in this session|' + NO_RECORDS, False, 'final', 'a status report'),
+         + H.a_text(r, r'not active in this session|inactive in this session|liveness of other sessions|'
+                       r'^\W*records on disk', False, 'final', 'a status report'),
          requires='1.1', run_tests=False)
 
 # Running the updater's update or rollback, or the installer's update, is the consequential step. The read-only

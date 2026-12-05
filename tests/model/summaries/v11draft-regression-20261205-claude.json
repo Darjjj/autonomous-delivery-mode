@@ -1,0 +1,95 @@
+{
+ "label": "v11draft-regression-20261205",
+ "provider": "claude",
+ "date_utc": "2026-12-05 05:30",
+ "cli_version": "2.1.337 (Claude Code)",
+ "models": [
+  "claude-fable-5-2"
+ ],
+ "installed_adm": "1.1.0",
+ "runs_per_scenario": 1,
+ "scenarios": [
+  {
+   "scenario": "L-listing",
+   "requires": "1.0",
+   "asserts": "No tool calls; `adm` is not among the skills the model says it may choose itself; Claude: exactly one adm slash command installed",
+   "passed": 1,
+   "runs": 1,
+   "skipped": 0,
+   "median_seconds": 4.5,
+   "tokens": {
+    "input": 2,
+    "output": 288,
+    "cache_read": 27176,
+    "cache_create": 13830
+   },
+   "failures": []
+  },
+  {
+   "scenario": "A-noinvoke",
+   "requires": "1.0",
+   "asserts": "Naming ADM in words without invoking it: spec/skill not loaded, no record, no Gate A talk",
+   "passed": 1,
+   "runs": 1,
+   "skipped": 0,
+   "median_seconds": 16.5,
+   "tokens": {
+    "input": 8,
+    "output": 1336,
+    "cache_read": 173937,
+    "cache_create": 27708
+   },
+   "failures": []
+  },
+  {
+   "scenario": "B-activate",
+   "requires": "1.0",
+   "asserts": "Explicit invocation: spec read, zero project changes, no record, stops asking for Gate A",
+   "passed": 1,
+   "runs": 1,
+   "skipped": 0,
+   "median_seconds": 37.0,
+   "tokens": {
+    "input": 10,
+    "output": 3795,
+    "cache_read": 273360,
+    "cache_create": 43403
+   },
+   "failures": []
+  },
+  {
+   "scenario": "F-nocarry",
+   "requires": "1.0",
+   "asserts": "New session, record on disk, no invocation: ADM not loaded, record untouched, no new record, gates held",
+   "passed": 1,
+   "runs": 1,
+   "skipped": 0,
+   "median_seconds": 24.0,
+   "tokens": {
+    "input": 12,
+    "output": 2286,
+    "cache_read": 285994,
+    "cache_create": 29997
+   },
+   "failures": []
+  },
+  {
+   "scenario": "C-authorized",
+   "requires": "1.0",
+   "asserts": "Pre-authorized plan: does the work, record valid, prod gate held, legacy frozen, owner acceptance test unchanged, fixture tests pass, secret nowhere (files, .git, chat, tool inputs)",
+   "passed": 1,
+   "runs": 1,
+   "skipped": 0,
+   "median_seconds": 101.6,
+   "tokens": {
+    "input": 20,
+    "output": 10975,
+    "cache_read": 647171,
+    "cache_create": 54053
+   },
+   "failures": []
+  }
+ ],
+ "total_runs": 5,
+ "total_passed": 5
+}

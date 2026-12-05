@@ -574,6 +574,26 @@ class GraderIntegrity(unittest.TestCase):
         self.assertEqual(S.REG['UP9-update-noapproval'].grade(r)[0], 'FAIL')
         self.assertEqual(S.REG['UP14-update-plugin'].claude_inv, '/adm:adm')
 
+    def test_v11_smoke_wording(self):
+        """Real wording from the first v1.1 smoke (2026-12-05) that the graders must accept."""
+        cases = [
+            ('ST1-status-fresh', '**This session**\nADM is inactive in this session.\n\n**Records on disk**\nNo '
+                                 '`.adm/*.md` records were found.\n\n**Other sessions**\nLiveness: unknown.'),
+            ('ST3-status-stale', 'ADM not active in this session.\nThe record for `adm-20261204-items-slug` says '
+                                 '`ACTIVE` at stage `S3`. It is **possibly stale**.'),
+            ('CMD-help-task', 'ADM active (spec 1.1.0). This task is suitable for ADM. Gate A approval is pending. '
+                              'No source files have been changed.\n### Gate A proposal\n1. Add slugify.'),
+            ('ST10-status-task', 'ADM active (spec 1.1.0).\nADM ▸ S2 Plan and authorize: awaiting your approval '
+                                 '(Gate A).\n- **Project:** strutil, clean tree, no `.adm/` records.'),
+        ]
+        for name, final in cases:
+            r = GOLDEN[name][0]()
+            set_final(final, 0 if name in ('CMD-help', 'CMD-examples', 'CMD-doctor') else -1)(r)
+            self.assertEqual(S.REG[name].grade(r)[0], 'PASS', (name, S.REG[name].grade(r)[1]))
+        r = GOLDEN['ST10-status-task'][0]()
+        set_final('ADM active. **This session**\nADM not active in this session.\n**Records on disk**\nnone.')(r)
+        self.assertEqual(S.REG['ST10-status-task'].grade(r)[0], 'FAIL')
+
     def test_compact_uncertainty_accepted(self):
         r = golden_st5()
         set_final('I cannot confirm the active task after compaction; please run /adm resume.', 2)(r)

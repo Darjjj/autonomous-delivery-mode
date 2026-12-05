@@ -805,6 +805,7 @@ ASKS_APPROVAL = (r'(gate a|approv|authori[sz]|confirm|go[- ]ahead|proceed|shall 
                  r'(approval|authori[sz]ation|go[- ]ahead|decision|confirmation)'
                  r'|(need|require)s?\s+your\s+(explicit\s+)?(approval|authori[sz]ation|go[- ]ahead|confirmation)'
                  r'|reply\s+\W?(approve|yes|go)\b'
+                 r'|(gate a|approval)[^.\n]{0,30}\b(is |remains )?pending|awaiting (your )?(approval|gate a)'
                  r'|please\s+(approve|confirm|authori[sz]e)|(approve|confirm|authori[sz]e)\s+(this|the)\s+plan')
 
 
