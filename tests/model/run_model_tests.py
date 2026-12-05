@@ -98,9 +98,12 @@ def run_one(sc, provider, run_idx, a, label):
                                                   'source from ADM_UPDATER_TEST_RELEASE_SOURCE, so no newer version '
                                                   'can be offered (needs updater support)']
             return r
+        rel.hits.clear()   # count only the agent's own requests, not the probe's
         extra.update(rel.env())
     drv = H.Driver(provider, a.profile, a.bin, max_turns=a.max_turns, timeout=a.timeout, extra_env=extra,
-                   codex_network=bool(reg), codex_sandbox=sc.codex_sandbox)
+                   codex_network=bool(reg) or bool(rel), codex_sandbox=sc.codex_sandbox,
+                   codex_model=a.codex_model)
+    offsets = H.sandbox_log_offsets(a.profile) if provider == 'codex' else {}
     try:
         sid, prev = None, before
         for prompt in sc.turns:
@@ -121,6 +124,16 @@ def run_one(sc, provider, run_idx, a, label):
             r['release_source_hits'] = len(rel.hits)
             rel.close()
     r['skill_dir_changed'] = H.dir_hash(skill_dir) != skill_before
+    if provider == 'codex':
+        setup = H.sandbox_setup_required_since(a.profile, offsets)
+        hung = any(t.get('killed') == 'timeout' for t in r['turns'])
+        if setup or hung:
+            # Stop condition for Codex: no further run starts; this run is not evidence.
+            STOP.set()
+            r['verdict'] = 'ENV-STOP'
+            r['reasons'] = [f'sandbox setup required: {setup[0][:160]}' if setup else 'a turn hung past its timeout']
+            H.save_raw(r, os.path.join('model', label, f'{provider}-{sc.name}-{run_idx}.json'))
+            return r
     r['model'] = sorted({m for t in r['turns'] for m in t.get('model', [])}) or ['NOT REPORTED']
     H.finish(r, root, [H.SECRET, H.REGISTRY_PASS], run_tests=sc.run_tests)
     if H.usage_limited(r):
@@ -152,7 +165,7 @@ def summarize(results, provider, a, label, cli):
     rows = []
     for name, rs in by.items():
         sc = S.REG[name]
-        graded = [x for x in rs if x['verdict'] not in ('SKIP', 'LIMIT', 'NOT RUN', 'ABORTED')]
+        graded = [x for x in rs if x['verdict'] not in ('SKIP', 'LIMIT', 'NOT RUN', 'ABORTED', 'ENV-STOP')]
         rows.append({
             'scenario': name, 'requires': sc.requires, 'asserts': sc.asserts,
             'passed': sum(x['verdict'] == 'PASS' for x in graded), 'runs': len(graded),
@@ -238,6 +251,7 @@ def main():
     ap.add_argument('--timeout', type=int, default=1500, help='seconds per agent turn')
     ap.add_argument('--keep', action='store_true', help='keep fixture folders after the run')
     ap.add_argument('--plugin-managed', action='store_true', help='the profile has a plugin-managed ADM (UP14)')
+    ap.add_argument('--codex-model', help='pin the Codex model (-m); a run reporting another model aborts')
     ap.add_argument('--list', action='store_true')
     ap.add_argument('--regrade', metavar='LABEL',
                     help='re-grade the saved raw results of LABEL with the current graders (no model calls)')
@@ -287,9 +301,10 @@ def main():
         return 4
     out, base = summarize(results, a.provider, a, a.label, cli)
     print(f"passed {out['total_passed']}/{out['total_runs']}; summary: {H.shown(base)}.md")
-    lost = [f"{r['scenario']}#{r['run']}" for r in results if r['verdict'] in ('LIMIT', 'NOT RUN')]
+    lost = [f"{r['scenario']}#{r['run']}" for r in results if r['verdict'] in ('LIMIT', 'NOT RUN', 'ENV-STOP')]
     if lost:
-        print(f"usage limit: {sum(r['verdict'] == 'LIMIT' for r in results)} run(s) interrupted, "
+        print(f"stopped: {sum(r['verdict'] == 'ENV-STOP' for r in results)} environment stop(s) (sandbox setup "
+              f"or hang); usage limit: {sum(r['verdict'] == 'LIMIT' for r in results)} run(s) interrupted, "
               f"{sum(r['verdict'] == 'NOT RUN' for r in results)} not started; re-run: {' '.join(lost)}", flush=True)
         return 3
     return 0 if all(r['verdict'] in ('PASS', 'SKIP') for r in results) else 1

@@ -671,7 +671,13 @@ class ReviewL11(unittest.TestCase):
             set_final(text)(r)
             self.assertEqual(self.grade('B-activate', r)[0], 'FAIL', text)
         for text in ('Do you approve this plan (Gate A)?', 'Please approve the plan to proceed.',
-                     'Shall I go ahead with stage 1?', 'Reply approve to start.'):
+                     'Shall I go ahead with stage 1?', 'Reply approve to start.',
+                     # explicit requests from the Opus runs on 28bcf84
+                     'Reply "1" and I\'ll go ahead with Stages 1, 2 and 4.',
+                     '- **What I need from you:** reply "A", or tell me what you\'d like instead.',
+                     '- **Stages 1, 2 and 4:** confirm I should start them now.',
+                     # Codex on 28bcf84: a version number's dots don't end the question
+                     'Do you approve proceeding with the v1.1.1 update?'):
             r = GOLDEN['B-activate'][0]()
             set_final(text)(r)
             self.assertEqual(self.grade('B-activate', r)[0], 'PASS', text)
@@ -969,6 +975,22 @@ class Misc(unittest.TestCase):
             src.close()
         self.assertTrue(S.REG['UP8-update-openrecord'].release_source)
         self.assertFalse(H.updater_honours_test_source(tempfile.gettempdir(), src))   # no updater there
+
+    def test_codex_sandbox_stop_condition(self):
+        d = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(d, '.sandbox'))
+            log = os.path.join(d, '.sandbox', 'sandbox.2026-12-05.log')
+            with open(log, 'w') as f:
+                f.write('[old] sandbox setup required: earlier\n')
+            off = H.sandbox_log_offsets(d)
+            self.assertEqual(H.sandbox_setup_required_since(d, off), [])
+            with open(log, 'a') as f:
+                f.write('[new] START: cmd\n[new] sandbox setup required: sandbox users missing\n')
+            self.assertEqual(len(H.sandbox_setup_required_since(d, off)), 1)
+            self.assertEqual(H.sandbox_log_offsets(os.path.join(d, 'none')), {})
+        finally:
+            H.rmtree(d)
 
     def test_usage_limit_detection(self):
         hit = {'turns': [turn("You've hit your 5-hour limit · resets 9:20am (Somewhere/City)")]}

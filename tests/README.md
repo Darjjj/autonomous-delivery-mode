@@ -163,6 +163,7 @@ python tests/model/run_model_tests.py --regrade <label>   # re-grade saved raw r
   Bash(sh *adm-update.sh*)
   Bash(bash *adm-update.sh*)
   Bash(powershell *adm-update.ps1*)
+  Bash(powershell.exe *adm-update.ps1*)
   PowerShell(*adm-update.ps1*)
   ```
 

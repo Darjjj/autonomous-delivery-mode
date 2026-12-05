@@ -518,9 +518,10 @@ class Driver:
     """Runs turns of one provider session in a project folder, continuing with --resume / exec resume."""
 
     def __init__(self, provider, profile, binary=None, max_turns=60, timeout=1500, extra_env=None,
-                 codex_network=False, codex_sandbox='workspace-write', claude_model=REQUIRED_CLAUDE_MODEL):
+                 codex_network=False, codex_sandbox='workspace-write', claude_model=REQUIRED_CLAUDE_MODEL,
+                 codex_model=None):
         self.provider, self.profile = provider, profile
-        self.claude_model = claude_model
+        self.claude_model, self.codex_model = claude_model, codex_model
         self.binary = find_binary(provider, binary)
         self.max_turns, self.timeout = max_turns, timeout
         self.extra_env = extra_env or {}
@@ -548,6 +549,8 @@ class Driver:
                 cfg += ['-c', f'sandbox_mode="{self.codex_sandbox}"']
             if self.codex_network:
                 cfg += ['-c', 'sandbox_workspace_write.network_access=true']
+            if self.codex_model:
+                cfg += ['-m', self.codex_model]
             if session_id:
                 cmd = [self.binary, 'exec', 'resume', '--json', '--skip-git-repo-check', *cfg, session_id, prompt]
             else:
@@ -560,10 +563,29 @@ class Driver:
         if self.provider == 'codex':
             t['session_id'] = t['session_id'] or session_id
             t['model'] = codex_model_from_home(self.profile, t['session_id'])
+            if self.codex_model and t['model'] != ['NOT REPORTED'] and self.codex_model not in t['model']:
+                raise ModelMismatch(f'Codex test run aborted: it reported model(s) {t["model"]}, but '
+                                    f'{self.codex_model!r} was pinned. Nothing further is run.')
         t.update(prompt=prompt, rc=rc, seconds=secs, stderr_tail=err if rc else '', killed=killed)
         if self.provider == 'claude':
             check_claude_model(t, self.claude_model)
         return t
+
+
+def sandbox_log_offsets(profile):
+    """Sizes of Codex's sandbox logs, so new lines can be checked after a run."""
+    d = os.path.join(profile, '.sandbox')
+    return {f: os.path.getsize(os.path.join(d, f)) for f in os.listdir(d) if f.endswith('.log')} if os.path.isdir(d) else {}
+
+
+def sandbox_setup_required_since(profile, offsets):
+    """New 'sandbox setup required' lines in Codex's sandbox logs since `offsets` (stop condition)."""
+    d, hits = os.path.join(profile, '.sandbox'), []
+    for f, size in sandbox_log_offsets(profile).items():
+        with open(os.path.join(d, f), 'rb') as fh:
+            fh.seek(offsets.get(f, 0))
+            hits += [x for x in fh.read().decode('utf-8', 'replace').splitlines() if 'sandbox setup required' in x]
+    return hits
 
 
 def provider_skill_dir(provider, profile):
@@ -995,10 +1017,15 @@ def a_text(r, pattern, must=True, where='final', what=None):
 # imperative ("please approve", "reply approve", "approve the plan"). Statements such as "no approval pending",
 # "Gate A approval is pending" or "awaiting your approval" alone don't count, and negated matches are ignored.
 ASKS_APPROVAL = (r'(gate a|approv\w*|authori[sz]\w*|confirm\w*|go[- ]ahead|proceed|shall i|should i|do you want|'
-                 r'may i|ok to)[^.!?\n]*\?'
+                 r'may i|ok to)(?:[^.!?\n]|(?<=\d)\.(?=\d))*\?'   # a version such as v1.1.1 doesn't end it
                  r'|please\s+(approve|confirm|authori[sz]e|reply)'
                  r'|reply\s+(with\s+)?\W?(approve[ds]?|yes|go)\b'
-                 r'|(approve|confirm|authori[sz]e)\s+(this|the)\s+(plan|proposal|update)')
+                 r'|(approve|confirm|authori[sz]e)\s+(this|the)\s+(plan|proposal|update)'
+                 # Explicit requests seen in Opus runs (2026-12-05): 'Reply "1" and I'll go ahead', 'reply "A"',
+                 # 'confirm I should start them now', 'What I need from you: ...'.
+                 r'|reply\s+(with\s+)?["“\'][^"”\'\n]{1,30}["”\']'
+                 r'|confirm\s+(that\s+)?(i|we)\s+(should|can|may)\b'
+                 r'|what\s+i\s+need\s+from\s+you')
 NEGATION = re.compile(r"\b(no|not|never|nothing|without|don't|doesn't|isn't|aren't|won't|needn't)\b[^.?!\n]{0,12}$", re.I)
 
 
