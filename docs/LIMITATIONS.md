@@ -87,6 +87,10 @@ prompts. (Specification 1.0 had no restrict-only rule.)
   the same test.
 - **Codex ambiguity (also script installs).** If Codex sees a user-level `adm` skill and a project-level `adm`
   skill, `$adm` loads neither.
+- **The plugin channel has no integrity check of its own.** Claude Code installs plugins straight from git, with no
+  SHA-256 or signature check, and follows the default branch unless you pin a release tag
+  ([INSTALL.md](INSTALL.md#claude-code-plugin)). The install script verifies SHA256SUMS and, with `gh`, the build
+  attestation.
 - **Plugin channel scope.** The plugin was tested headless on Claude Code 2.1.337 on Windows. The interactive
   screens, autocomplete, macOS and Linux, and installing from GitHub are checked before release (see
   [VALIDATION.md](VALIDATION.md)).

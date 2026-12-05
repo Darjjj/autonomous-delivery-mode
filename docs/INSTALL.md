@@ -183,10 +183,21 @@ this repository.
 ## Claude Code plugin
 The plugin is an optional channel for Claude Code; the install script stays the primary, cross-provider method.
 
-**Install:** in a Claude Code session, `/plugin marketplace add Darjjj/autonomous-delivery-mode`, then
+**Install:** in a Claude Code session, `/plugin marketplace add Darjjj/autonomous-delivery-mode#v1.1.0`, then
 `/plugin install adm@autonomous-delivery-mode`, and restart Claude Code. In a terminal:
-`claude plugin marketplace add Darjjj/autonomous-delivery-mode`, then `claude plugin install adm@autonomous-delivery-mode`.
-Use **`/adm:adm`**: a project with its own `adm` skill or command takes over a bare `/adm` without telling you.
+`claude plugin marketplace add Darjjj/autonomous-delivery-mode#v1.1.0`, then
+`claude plugin install adm@autonomous-delivery-mode`. Use **`/adm:adm`**: a project with its own `adm` skill or command
+takes over a bare `/adm` without telling you.
+
+**What the plugin channel checks, and doesn't:** Claude Code installs the plugin straight from this git repository.
+It verifies no SHA-256 and no build attestation (the install script does both). Without a `#<tag>` suffix the
+marketplace follows the default branch, which can contain unreleased work. Pin it to a release tag:
+- when adding: `Darjjj/autonomous-delivery-mode#v1.1.0` (Claude Code's documented `owner/repo#ref` form);
+- or in Claude Code's `settings.json`: `"extraKnownMarketplaces": {"autonomous-delivery-mode": {"source":
+  {"source": "github", "repo": "Darjjj/autonomous-delivery-mode", "ref": "v1.1.0"}}}`.
+
+To move a pinned install to a newer release, change the tag in that `ref` setting, then run the update commands
+below [A: the pinned flow follows Claude Code's documentation and was not tested for this release].
 
 **Updating is always your decision:**
 - Leave the marketplace's auto-update **off** (it is off by default for marketplaces you add yourself). If you turned

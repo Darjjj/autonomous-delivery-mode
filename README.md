@@ -49,12 +49,14 @@ the `.zip` or `.tar.gz` and `SHA256SUMS` from the
 `install.ps1` or `sh install.sh` yourself ([docs/INSTALL.md](docs/INSTALL.md)).
 
 ### Option B: Claude Code plugin
-In a Claude Code session:
+In a Claude Code session, pinned to a release tag (recommended):
 ```
-/plugin marketplace add Darjjj/autonomous-delivery-mode
+/plugin marketplace add Darjjj/autonomous-delivery-mode#v1.1.0
 /plugin install adm@autonomous-delivery-mode
 ```
-Restart Claude Code. With the plugin, the command is **`/adm:adm`**, not `/adm`: a project with its own `adm` skill
+Restart Claude Code. Without `#v1.1.0` the plugin comes from the repository's default branch, which can contain
+unreleased work. Either way, Claude Code installs the plugin straight from git: **no SHA-256 or attestation check**
+is made, unlike the install script. With the plugin, the command is **`/adm:adm`**, not `/adm`: a project with its own `adm` skill
 or command silently takes over a bare `/adm`, while `/adm:adm` always reaches the plugin. There is no Codex plugin;
 in Codex use Option A. Install one or the other for Claude Code, not both
 ([docs/INSTALL.md](docs/INSTALL.md#claude-code-plugin)).

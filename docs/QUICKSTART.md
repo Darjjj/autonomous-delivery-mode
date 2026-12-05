@@ -12,10 +12,11 @@ There are two ways. Pick one per provider.
 | Command | `/adm` (Claude Code), `$adm` (Codex) | `/adm:adm` |
 | Update | `/adm update` (asks first) or the resident updater in a terminal | the `/plugin` update commands, run by you |
 | Rollback | `/adm rollback` or the resident updater | not available |
-| Integrity check on update | SHA-256, plus the GitHub attestation when `gh` is present | the provider's own |
+| Integrity check | SHA-256, plus the GitHub attestation when `gh` is present | none: installed straight from git (pin a release tag) |
 
-**Plugin:** in a Claude Code session run `/plugin marketplace add Darjjj/autonomous-delivery-mode`, then
-`/plugin install adm@autonomous-delivery-mode`, restart Claude Code, and continue with step 2 using `/adm:adm`
+**Plugin:** in a Claude Code session run `/plugin marketplace add Darjjj/autonomous-delivery-mode#v1.1.0` (pinned to
+the release tag; without `#v1.1.0` you get the default branch), then `/plugin install adm@autonomous-delivery-mode`,
+restart Claude Code, and continue with step 2 using `/adm:adm`
 wherever this guide says `/adm`. Use `/adm:adm` and not `/adm` with the plugin: a project that has its own `adm`
 skill or command silently takes over a bare `/adm`.
 
