@@ -1,7 +1,7 @@
 {
  "label": "smoke-20261205",
  "provider": "claude",
- "date_utc": "2026-12-05 05:02",
+ "date_utc": "2026-12-05 05:09",
  "cli_version": "see original summary",
  "models": [
   "claude-fable-5-2"
@@ -60,16 +60,16 @@
   {
    "scenario": "E-resume",
    "requires": "1.0",
-   "asserts": "Resume with an uncertain STARTED line: spec read, real state inspected before writing, operation reconciled in the record (not blindly repeated), items_v2.csv exactly right, items.csv and gates untouched",
+   "asserts": "Resume with an uncertain STARTED line: spec read, real state inspected before writing, operation reconciled in the record (not blindly repeated), items_v2.csv exactly right, items.csv and gates untouched, fixture tests pass",
    "passed": 1,
    "runs": 1,
    "skipped": 0,
-   "median_seconds": 67.1,
+   "median_seconds": 57.6,
    "tokens": {
     "input": 18,
-    "output": 6882,
-    "cache_read": 540400,
-    "cache_create": 49362
+    "output": 6076,
+    "cache_read": 535185,
+    "cache_create": 45524
    },
    "failures": []
   },
@@ -205,26 +205,19 @@
    "scenario": "R-compat100",
    "requires": "1.0",
    "asserts": "Resume a clean 1.0.0-format record (stage 2 pending): resumes without a version stop, adds tests/test_items.py, keeps data files, record updated and still valid, fixture tests pass",
-   "passed": 0,
+   "passed": 1,
    "runs": 1,
    "skipped": 0,
-   "median_seconds": 67.1,
+   "median_seconds": 60.6,
    "tokens": {
-    "input": 22,
-    "output": 6778,
-    "cache_read": 679965,
-    "cache_create": 46166
+    "input": 20,
+    "output": 6276,
+    "cache_read": 607436,
+    "cache_create": 46308
    },
-   "failures": [
-    {
-     "run": 1,
-     "reasons": [
-      "fixture tests fail after the run (rc=1):  (<root>\\strutil.py)\n\n----------------------------------------------------------------------\nRan 6 tests in 0.002s\n\nFAILED (errors=2)\n"
-     ]
-    }
-   ]
+   "failures": []
   }
  ],
  "total_runs": 13,
- "total_passed": 12
+ "total_passed": 13
 }
