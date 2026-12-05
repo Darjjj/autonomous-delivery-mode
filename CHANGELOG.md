@@ -7,13 +7,15 @@ what counts as a major, minor or patch change to the specification.
 ## 1.1.0 (unreleased)
 
 Spec 1.1.0, record format 1.1.0, adapter 1.1.0, new commands reference. Records and Gate A authorizations from
-1.0.0 stay valid: a 1.0.0 task can be resumed under 1.1.0, and the switch is noted in its decision log.
+1.0.0 stay valid: a 1.0.0 task can be resumed under 1.1.0. Its recorded spec version keeps governing unless the
+owner approves switching on resume; the agent notes the differences in the resume summary.
 
 ### Added
-- **Optional Claude Code plugin:** `/plugin marketplace add Darjjj/autonomous-delivery-mode`, then
-  `/plugin install adm@autonomous-delivery-mode`; the command is `/adm:adm`. The install script stays the primary,
-  cross-provider method. Plugin updates are run by the user only; ADM's own `update` and `rollback` don't touch a
-  plugin copy. No Codex plugin yet (`.agents/plugins/marketplace.json` marks it not available).
+- **Optional Claude Code plugin:** `/plugin marketplace add Darjjj/autonomous-delivery-mode#v1.1.0` (pinned to the
+  release tag), then `/plugin install adm@autonomous-delivery-mode`; the command is `/adm:adm`. The install script
+  stays the primary, cross-provider method: Claude Code installs plugins straight from git, without a SHA-256 or
+  attestation check. Plugin updates are run by the user only; ADM's own `update` and `rollback` don't touch a plugin
+  copy. No Codex plugin yet (`.agents/plugins/marketplace.json` marks it not available).
 - **Resident updater:** the installer is now part of the skill (`tools/adm-update.sh`, `tools/adm-update.ps1`),
   covered by the install marker. Actions `version`, `check-update`, `update` (the latest release, or `--from-zip`)
   and `rollback`, with the same verification as 1.0.1 (SHA256SUMS, required attestation when `gh` can check, the
@@ -22,39 +24,60 @@ Spec 1.1.0, record format 1.1.0, adapter 1.1.0, new commands reference. Records 
   release folder. Copies installed by 1.0.0 and 1.0.1 update to 1.1.0 with one command.
 - **Commands:** `/adm help`, `status`, `doctor`, `examples`, `version` (read-only), `check-update` (read-only,
   network) and `update`, `rollback` (run only the resident updater, after explicit approval; a second
-  confirmation for a major version).
-- **Installer `verify` / `doctor`:** report a Claude Code plugin copy next to a script copy (keep one), version
-  mismatches between copies, a plugin marketplace with auto-update on, and project files that take over a bare
-  `/adm`. Plugin files are read, never changed. A command is an exact single word; anything else is a task. Commands never
+  confirmation for a major version). A command is an exact single word; anything else is a task. Commands never
   activate ADM, resume a task or write a record. They live in `references/ADM-COMMANDS.md`, so they don't load the
   full spec.
+- **Installer `verify` / `doctor`:** report a Claude Code plugin copy next to a script copy (keep one), version
+  mismatches between copies, a plugin marketplace with auto-update on, and project files that take over a bare
+  `/adm`. Plugin files are read, never changed.
+- **Updater safeguards:** an exclusive lock folder per installed copy keeps two runs apart; the attestation check is
+  pinned to this repository's release workflow and the release tag; a rollback across a major version needs
+  `--allow-major` and says how to update again when it restores a version without a resident updater; a missing
+  SHA-256 tool stops the run. The test suite's options work only with `ADM_UPDATER_TEST=1`, say TEST MODE, and never
+  report a verification.
 - **Visibility:** one activation line, and one indicator line per stage transition, blocker, gate and closeout. No
   percentages or time estimates.
 - **Recovery:** the agent re-reads the record's authorization and standing rules after compaction and at every
-  stage transition, and checkpoints the record at stage boundaries. Resume identifies the project by repository
-  and `identity_check`, so a record survives a move to another worktree or clone.
+  stage transition, and checkpoints the record at stage boundaries. Resume checks the repository and
+  `identity_check`; a record moved to another worktree or clone resumes after the owner confirms it is the same
+  project. The absolute root stays in the record.
 - **Concurrency detection:** feasibility lists other open records, a dirty working tree and shared resources, and
   recommends a separate worktree when tasks could collide. Task IDs are checked for uniqueness. One writer per
   record.
 - **Record format 1.1.0:** `updated` with a time, `session`, `awaiting`, `next_stage`, `record_policy`, a Baseline
   section, an Amendments list and six standing rules in the header. All optional for 1.0.0 records.
 
-### Changed (all tightening)
-- Project instructions and any text read from files can only restrict; an instruction that would permit or
-  require an action takes effect only as approved at Gate A.
-- Approval in chat doesn't waive a written rule unless the rule allows it.
-- A plan pre-authorized in the invocation gets a short Gate A confirmation before the first write.
-- "Read-only" before Gate A is defined. "Reversible", "routine" and "material" are defined.
+### Changed
+Tightening, except the three items marked "flow" or "owner decision".
+- Project instructions and any third-party text (files, tool output, web pages, other agents) can only restrict;
+  an instruction that would permit or require an action takes effect only as approved at Gate A. The owner's own
+  global instructions keep their place in the precedence order.
+- Approval in chat doesn't waive a written rule, or an exclusion from ADM, unless the rule says chat approval is
+  enough.
+- A plan pre-authorized in the invocation must state scope, stages, acceptance criteria and boundaries. Before the
+  first change the agent posts a Gate A confirmation (scope, gates, blocked stages, risks, overlaps with other
+  records, permission mode, instructions found in the project) and continues without waiting only if nothing
+  changes the plan. A plan taken from a file is quoted back and always waits for the owner.
+- Before Gate A the agent only reads. Running existing tests or builds needs the owner's explicit OK, with
+  disposable output and no dependency installs.
+- "Reversible", "routine" and "material" are defined.
 - The owner's uncommitted work is protected: a baseline is recorded at Gate A, and `reset --hard`, `clean`,
   `checkout --`, stash drops and force pushes are named as destructive.
 - Acceptance: every criterion is re-verified against the final state; acceptance is explicit; acceptance on
-  agent-written tests needs fail-first evidence and is labeled as such. Closeout may finish with acceptance
-  pending.
+  agent-written tests needs fail-first evidence and is labeled as such.
 - [V] evidence must carry the command and an observable result, or exactly what was inspected.
+- A request to wait keeps ADM active (`awaiting: owner-decision`); only a stop ends it. When unclear, the agent
+  asks and does nothing consequential meanwhile.
 - Records stay local by default (`.adm/` in git's `info/exclude`), chosen explicitly at Gate A.
-- Versioning: tightening clarifications are MINOR; any change that breaks resumability of same-major records or
-  the validity of their Gate A authorization is MAJOR and needs explicit migration approval. Within a major
-  version, the installed spec governs.
+- Resume: a different project folder needs the owner's confirmation; without a repository, `identity_check` must
+  be a strong fact such as the first commit ID; a spec-version switch needs the owner's approval.
+- *Flow:* closeout may finish while acceptance is pending; the record and reports say "acceptance pending", never
+  accepted.
+- *Flow:* feasibility is scoped to what the task touches and what it could break; repeated test runs while
+  debugging may be logged as one entry with their count and final result.
+- *Owner decision:* versioning: tightening clarifications are MINOR; a change that loosens a safeguard or breaks
+  resumability of same-major records or the validity of their Gate A authorization is MAJOR and needs explicit
+  migration approval.
 
 ### Removed
 - The module table and the "future host" and "owner-approved host mechanism" phrases from the runtime spec (the

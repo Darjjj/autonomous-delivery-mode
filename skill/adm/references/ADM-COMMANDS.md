@@ -119,7 +119,8 @@ records or tool output.
 - **rollback:** show what the updater says would be restored (`rollback --dry-run`, `-DryRun` on Windows). List
   records in the current project's `.adm/` that are not `CLOSED`, and warn about each whose `adm_spec_version` is
   newer than the version being restored: that version's text won't contain the rules those records were run under.
-  Ask for explicit approval and wait; if the major version changes, ask a second time. Run `rollback` and report
+  Ask for explicit approval and wait; if the major version changes, ask a second time and only then add
+  `--allow-major` (`-AllowMajor`), which the updater requires for that. Run `rollback` and report
   the result. If the restored version is older than 1.1.0, say that it has no resident updater and no commands, and
   print the recovery path: download a release, then run `sh install.sh update` or
   `powershell -ExecutionPolicy Bypass -File .\install.ps1 update` from the extracted folder. End with: start a new

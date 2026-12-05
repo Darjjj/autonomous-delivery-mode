@@ -126,9 +126,11 @@ network), it prints the terminal command instead ([INSTALL.md](INSTALL.md#update
   approval (Gate A)."
 - One line at each stage change, blocker, gate and closeout, for example "ADM > S3 Implement: plan stage 2 of 4".
   "2 of 4" counts the stages you approved; ADM never shows percentages or time estimates.
-- If you pre-authorize a plan in the invocation, a short Gate A confirmation before the first change: the scope as
-  understood, the gates that still apply, and anything that can't proceed as written. If something is blocked or
-  changed, the agent waits for you.
+- If you pre-authorize a plan in the invocation (scope, stages, acceptance criteria and boundaries), a Gate A
+  confirmation before the first change: the scope as understood, the gates that still apply, blocked stages, risks,
+  overlaps with other records, the permission mode and instructions found in the project. The agent continues
+  without waiting only if none of that changes the plan. A plan taken from a file is quoted back and always waits
+  for you.
 
 ## Progress records
 - **Location:** `<project>/.adm/<task-id>.md`, plain Markdown, readable by any person or agent.
@@ -144,9 +146,10 @@ At Gate A you choose where the task record lives:
   approval words and task notes with everyone who can read the repository.
 - **Elsewhere:** a location you name, for projects whose rules forbid such files.
 
-**Worktrees and clones:** resume checks the repository and the record's `identity_check`, not the folder path, so a
-record copied to another worktree or clone of the same repository can be resumed there. With local-only records,
-the record stays in the worktree where it was created; resume there, or copy it yourself.
+**Worktrees and clones:** the record keeps the project's absolute path. Resuming in another worktree or clone of the
+same repository works after you confirm it is the same project; resume also checks the repository and the record's
+`identity_check`. A record's spec version keeps governing unless you approve switching when you resume. With
+local-only records, the record stays in the worktree where it was created; resume there, or copy it yourself.
 
 **Acceptance later:** if you'll test the result later, the agent can finish documentation and the report first. The
 record then says `acceptance: pending`, and `/adm status` shows the task as awaiting acceptance.
