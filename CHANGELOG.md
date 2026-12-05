@@ -33,8 +33,8 @@ owner approves switching on resume; the agent notes the differences in the resum
 - **Updater safeguards:** an exclusive lock folder per installed copy keeps two runs apart; the attestation check is
   pinned to this repository's release workflow and the release tag; a rollback across a major version needs
   `--allow-major` and says how to update again when it restores a version without a resident updater; a missing
-  SHA-256 tool stops the run. The test suite's options work only with `ADM_UPDATER_TEST=1`, say TEST MODE, and never
-  report a verification.
+  SHA-256 tool stops the run. The test suite's options (including the `ADM_UPDATER_TEST_RELEASE_SOURCE` variable) work
+  only with `ADM_UPDATER_TEST=1`, accept loopback sources only, say TEST MODE, and never report a verification.
 - **Release tooling:** the release check verifies the skill folder's required files, manual-only flags, version
   majors and the plugin version (instead of byte identity with 1.0.0); CI also runs the self-tests of the model-test
   harness and the benchmark.

@@ -82,6 +82,12 @@ if ($Sha256) {
 # Test-only options work only when the test suite also sets ADM_UPDATER_TEST=1. While any is active, the run says
 # TEST MODE and never reports anything as verified.
 $TestMode = $false
+# The test suite may also name its release source in ADM_UPDATER_TEST_RELEASE_SOURCE, honored only together with
+# ADM_UPDATER_TEST=1 and under the same rules as -TestReleaseSource (loopback only, TEST MODE).
+if (-not $TestReleaseSource -and $env:ADM_UPDATER_TEST_RELEASE_SOURCE) {
+  if ($env:ADM_UPDATER_TEST -eq '1') { $TestReleaseSource = $env:ADM_UPDATER_TEST_RELEASE_SOURCE }
+  else { Write-Output 'NOTE: ADM_UPDATER_TEST_RELEASE_SOURCE is ignored outside the test suite; the official release source is used.' }
+}
 if ($TestReleaseSource -or $TestFault -or $TestGh -or $TestBlockNetwork) {
   if ($env:ADM_UPDATER_TEST -ne '1') { Stop-Usage 'Test-only options are refused outside the test suite (they need ADM_UPDATER_TEST=1).' }
   $TestMode = $true

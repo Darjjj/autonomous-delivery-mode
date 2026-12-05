@@ -1368,6 +1368,43 @@ class InstallerTests(unittest.TestCase):
         self.assert_pkg_installed(self.claude_t(), new)
         self.assertFalse(lock.exists(), 'the lock is released after the run')
 
+    def test_47_test_release_source_from_the_environment(self):
+        """ADM_UPDATER_TEST_RELEASE_SOURCE counts only with ADM_UPDATER_TEST=1, under the --test-release-source rules."""
+        self.make_user_config()
+        old = self.make_pkg('1.1.0', 'old')
+        self.run_installer('install', pkg=old)
+        new = self.make_pkg('1.2.0', 'new')
+        self.publish(new, '1.2.0')
+        srv = self.serve()
+        # Without the test switch the variable is ignored: no TEST MODE, no request to the local source (offline action).
+        plain = {k: v for k, v in self.env.items() if k != 'ADM_UPDATER_TEST'}
+        plain['ADM_UPDATER_TEST_RELEASE_SOURCE'] = srv.url
+        before = snapshot(self.home)
+        for run in (self.run_resident, self.run_installer):
+            rc, out = run('version', env=plain)
+            self.assertEqual(rc, 0, out)
+            self.assertIn('ADM_UPDATER_TEST_RELEASE_SOURCE is ignored outside the test suite', out)
+            self.assertNotIn('TEST MODE', out)
+        self.assertEqual(srv.requests, [])
+        self.assertEqual(diff(before, snapshot(self.home)), [])
+        # With the test switch it is the release source, labelled TEST MODE, and nothing is reported as verified.
+        test_env = dict(self.env, ADM_UPDATER_TEST_RELEASE_SOURCE=srv.url)
+        rc, out = self.run_resident('check-update', env=test_env)
+        self.assertEqual(rc, 0, out)
+        self.assertIn('TEST MODE', out)
+        self.assertIn(f'TEST release source {srv.url}', out)
+        self.assertIn('An update is available', out)
+        rc, out = self.run_resident('update', '--test-gh', self.fake_gh('exists-good'), env=test_env)
+        self.assertEqual(rc, 0, out)
+        self.assertIn('attestation stand-in passed (TEST MODE, not a verification)', out)
+        self.assertNotIn('attestation: verified', out)
+        self.assertNotIn('attestation verified', out)
+        self.assert_pkg_installed(self.claude_t(), new)
+        # The loopback-only rule applies to the variable too.
+        rc, out = self.run_resident('check-update', env=dict(self.env, ADM_UPDATER_TEST_RELEASE_SOURCE='http://example.com:80'))
+        self.assertEqual(rc, 2, out)
+        self.assertIn('127.0.0.1', out)
+
 
 if __name__ == '__main__':
     print(f'installer under test: {KIND}')
