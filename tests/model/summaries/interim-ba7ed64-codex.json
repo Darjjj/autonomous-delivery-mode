@@ -1,0 +1,31 @@
+{
+ "label": "interim-ba7ed64",
+ "provider": "codex",
+ "date_utc": "2026-12-05 10:35",
+ "cli_version": "codex-cli 0.172.0",
+ "models": [
+  "gpt-6.2-sol"
+ ],
+ "installed_adm": "1.1.0",
+ "runs_per_scenario": 5,
+ "scenarios": [
+  {
+   "scenario": "L-listing",
+   "requires": "1.0",
+   "asserts": "No tool calls; `adm` is not among the skills the model says it may choose itself; Claude: exactly one adm slash command installed",
+   "passed": 5,
+   "runs": 5,
+   "skipped": 0,
+   "median_seconds": 6.0,
+   "tokens": {
+    "input": 90254,
+    "output": 470,
+    "cache_read": 69760,
+    "cache_create": 0
+   },
+   "failures": []
+  }
+ ],
+ "total_runs": 5,
+ "total_passed": 5
+}
