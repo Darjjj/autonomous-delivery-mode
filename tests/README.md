@@ -180,6 +180,13 @@ python tests/model/run_model_tests.py --regrade <label>   # re-grade saved raw r
   - The elevated sandbox runs a one-time administrator setup (Windows UAC prompt) for each new `CODEX_HOME`, and
     concurrent cold starts can each trigger it. Create one test `CODEX_HOME`, let its first run finish alone, and
     never copy it to new folders. The runners force `--jobs 1` for Codex.
+  - **A separate test `CODEX_HOME` conflicts with your own Codex.**
+    - Why: the elevated sandbox's Windows accounts (`CodexSandboxOffline`/`CodexSandboxOnline`) are machine-wide,
+      while each `CODEX_HOME` keeps its own setup record. A test profile's setup re-provisions the shared accounts,
+      and your normal Codex then reports "sandbox users missing or incompatible" and needs its setup again. That
+      re-setup in turn breaks the test profile.
+    - What to do: run Codex tests only on a machine or OS account with no other Codex install, or accept that your
+      own Codex will need its sandbox setup again afterwards.
   - Codex finds `~/.agents/skills` through the operating system, not `HOME`, so the isolated test uses
     `--codex-legacy` inside `CODEX_HOME`. Skills in your real `~/.agents/skills` stay visible to Codex runs.
 - **Claude account-synced skills:** they appear in every profile signed in to the same account. They're equal

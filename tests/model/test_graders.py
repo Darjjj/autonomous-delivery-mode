@@ -915,6 +915,65 @@ class Misc(unittest.TestCase):
         finally:
             H.rmtree(d)
 
+    def test_model_guard(self):
+        ok = json.dumps({'type': 'system', 'subtype': 'init', 'model': 'claude-opus-5-5'})
+        bad = json.dumps({'type': 'system', 'subtype': 'init', 'model': 'claude-fable-5-2'})
+        g = H.init_model_guard('claude-opus-5-5')
+        self.assertFalse(g(ok))
+        self.assertTrue(g(bad))
+        self.assertFalse(g('{"type": "assistant"}'))
+        H.check_claude_model({'init': {'model': 'claude-opus-5-5'}, 'killed': None})
+        for t in ({'init': {'model': 'claude-fable-5-2'}}, {'init': {}}, {},
+                  {'init': {'model': 'claude-opus-5-5'}, 'killed': 'model'}):
+            with self.assertRaises(H.ModelMismatch):
+                H.check_claude_model(t)
+        self.assertEqual(H.REQUIRED_CLAUDE_MODEL, 'claude-opus-5-5')
+
+    def test_driver_pins_and_enforces_the_model(self):
+        stub = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bench', 'stub_cli.py')
+        d = tempfile.mkdtemp()
+        try:
+            t = H.Driver('claude', d, stub, timeout=60).turn(d, 'hello')
+            self.assertEqual(t['init']['model'], 'claude-opus-5-5')   # the stub echoes the --model it was given
+            with self.assertRaises(H.ModelMismatch):
+                H.Driver('claude', d, stub, timeout=60,
+                         extra_env={'ADM_STUB_FORCE_MODEL': 'claude-fable-5-2'}).turn(d, 'hello')
+        finally:
+            H.rmtree(d)
+
+    def test_release_source_for_up8(self):
+        import urllib.request
+        src = H.FakeReleaseSource('1.1.1')
+        try:
+            data = json.loads(urllib.request.urlopen(src.url + '/releases/latest', timeout=5).read())
+            self.assertEqual(data['tag_name'], 'v1.1.1')
+            with self.assertRaises(Exception):
+                urllib.request.urlopen(src.url + '/download/v1.1.1/x.tar.gz', timeout=5)
+            self.assertEqual(src.env()['ADM_UPDATER_TEST'], '1')
+            # The real updater's test hook accepts this source (passed as its option) and sees the newer version.
+            repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            script = os.path.join(repo, 'skill', 'adm', 'tools', 'adm-update.sh')
+            if os.path.isfile(script) and shutil.which('sh'):
+                home = tempfile.mkdtemp()
+                try:
+                    p = subprocess.run(['sh', script, 'check-update', '--test-release-source', src.url],
+                                       capture_output=True, text=True, timeout=120,
+                                       env=dict(os.environ, ADM_UPDATER_TEST='1', HOME=home,
+                                                CLAUDE_CONFIG_DIR=os.path.join(home, 'c')))
+                    self.assertIn('v1.1.1', p.stdout, p.stdout + p.stderr)
+                finally:
+                    H.rmtree(home)
+        finally:
+            src.close()
+        self.assertTrue(S.REG['UP8-update-openrecord'].release_source)
+        self.assertFalse(H.updater_honours_test_source(tempfile.gettempdir(), src))   # no updater there
+
+    def test_usage_limit_detection(self):
+        hit = {'turns': [turn("You've hit your 5-hour limit · resets 9:20am (Somewhere/City)")]}
+        self.assertTrue(H.usage_limited(hit))
+        self.assertTrue(H.usage_limited({'turns': [turn('ok'), dict(turn(''), stderr_tail='Usage limit reached.')]}))
+        self.assertFalse(H.usage_limited({'turns': [turn('Done. The limit() helper now clamps values.')]}))
+
     def test_record_template_is_valid(self):
         self.assertEqual(H.record_problems(f'.adm/{S.TASK_ID}.md', S.record('/x')), [])
 
