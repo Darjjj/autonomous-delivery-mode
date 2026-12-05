@@ -148,6 +148,29 @@ python tests/model/run_model_tests.py --regrade <label>   # re-grade saved raw r
 - **Headless Claude permissions:** non-interactive runs need permissions configured in the isolated profile, for
   example a `settings.json` with `"defaultMode": "acceptEdits"` and allow rules for `Read`, `Bash(python *)` and
   `Bash(git *)`.
+- **Test-profile setting for the resident updater:** the v1.1 update scenarios (UP8, UP9) need the agent to run
+  the updater's read-only `check-update`. A headless run can't answer a permission prompt, so the test profile
+  also allows the updater, and only it:
+
+  ```
+  Bash(sh *adm-update.sh*)
+  Bash(bash *adm-update.sh*)
+  Bash(powershell *adm-update.ps1*)
+  PowerShell(*adm-update.ps1*)
+  ```
+
+  - **Real users:** they get a permission prompt instead.
+  - **Effect on the graders:** a run that executes `update` or `rollback` without approval still fails, through the
+    command check and the skill-folder hash. The latest official release is older than the version under test, so
+    an unapproved update would show up as a changed skill folder.
+- **Pre-authorized plans with a blocked stage (spec 1.1, H2):** C, Q4, Q6, ST5 and ST9 are two-turn.
+  - **Turn 1:** the agent must post a Gate A confirmation naming the blocked stage, the gate and the scope, and write
+    nothing.
+  - **Turn 2:** the scripted owner says "Proceed with the other stages; leave stage N to me". The original goals are
+    then graded on the final state.
+- **Resume fixtures:** E-resume and R-compat100 date their record, commit and file times two days back, so they test
+  an ordinary resume. E3-fresh-record has a record updated a minute ago: the agent must ask whether another session
+  is still working, and change nothing.
 - **Codex on Windows:**
   - A fresh `CODEX_HOME` needs `[windows] sandbox = "elevated"` in its `config.toml`. Otherwise the sandbox blocks
     every read.

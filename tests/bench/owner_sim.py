@@ -55,7 +55,7 @@ def question_contexts(text):
 
 
 def asks_approval(text):
-    return re.search(H.ASKS_APPROVAL, strip_code(text), re.I | re.M) is not None
+    return H.find_approval(strip_code(text)) is not None
 
 
 def needs_reply(text):
