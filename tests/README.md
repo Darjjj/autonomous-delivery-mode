@@ -241,3 +241,6 @@ python tests/bench/run_bench.py --tasks K2 K5 --arms A C -n 1 --dry-run     # sh
 - **Where results go:**
   - sanitized summaries: `tests/bench/results/<label>.{md,json}`;
   - raw per-run JSON: `tests/results/bench/<label>/` (gitignored).
+
+## Model selection
+**Model selection:** every test harness, agent and reviewer run must select an authorized model explicitly (for example `--model claude-opus-5-5`) and verify the model that actually ran (from the run's own output or log) before its results count. Never rely on a provider's default model.

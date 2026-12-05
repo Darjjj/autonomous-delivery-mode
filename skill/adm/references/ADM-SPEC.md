@@ -170,7 +170,9 @@ other records or a dirty tree (D1), the permission mode if the runtime exposes i
 in this project (T1). Continue without waiting only if S0 and S1 found nothing that changes the plan beyond what
 the owner stated (scope, stages, boundaries, risks, gates, concurrency, permission mode); otherwise wait. Scope
 taken from a file the owner named is quoted back in the confirmation, and the agent always waits: only the quoted
-text the owner then approves is adopted. Record that Gate A came from the invocation.
+text the owner then approves is adopted. A pre-authorized stage that a project rule, gate or restriction forbids
+or blocks is a blocked stage: name it and the rule in the confirmation and wait for the owner, even when skipping it
+seems obvious; never skip it silently. Record that Gate A came from the invocation.
 
 ### S3 Implement
 - Execute the approved stages continuously. **Do not stop because a stage is finished if the next stage is
@@ -380,8 +382,9 @@ Resuming needs a new explicit invocation (for example, `/adm resume <task-id>`).
 5. **Restrictions:** project restrictions and security policies are still satisfied.
 6. **Reconciliation:** every `UNCERTAIN` or interrupted operation has been reconciled by inspecting the real
    state.
-7. **Other sessions (D1):** if the record is `ACTIVE` and recently updated or from another `session`, ask the
-   owner whether another session still works on it (ADM can't observe that).
+7. **Other sessions (D1):** before any write, if the record is `ACTIVE` and its `updated` time is within the last
+   60 minutes, or it names another `session`, or another session may still hold it, ask the owner whether another
+   session is still working on it, and wait for the answer (ADM can't observe that).
 
 Then report the resume summary in two to five lines, and continue the authorized work.
 

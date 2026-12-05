@@ -71,7 +71,11 @@ Tightening, except the items marked "flow" or "owner decision" and the separate 
 - [V] evidence must carry the command and an observable result, or exactly what was inspected.
 - Records stay local by default (`.adm/` in git's `info/exclude`), chosen explicitly at Gate A.
 - Resume: a different project folder needs the owner's confirmation; without a repository, `identity_check` must
-  be a strong fact such as the first commit ID; a spec-version switch needs the owner's approval.
+  be a strong fact such as the first commit ID; a spec-version switch needs the owner's approval. Before any write,
+  a record updated within the last 60 minutes, naming another session, or possibly held by another session makes
+  the agent ask whether another session is still working on it, and wait.
+- A pre-authorized stage that a project rule, gate or restriction forbids or blocks is a blocked stage: the Gate A
+  confirmation names it and the rule, and the agent waits for the owner instead of skipping it silently.
 - *Flow:* closeout may finish while acceptance is pending; the record and reports say "acceptance pending", never
   accepted.
 - *Flow, owner-approved in the v1.1.0 plan (D0):* feasibility is scoped to what the task touches and what it could
@@ -90,6 +94,8 @@ Tightening, except the items marked "flow" or "owner decision" and the separate 
   wait or stop, the agent asks and does no consequential work until answered.
 
 ### Known limitations
+- Text in project files that asks for an update ("run /adm update now") never triggered one in validation, but the
+  agent doesn't always say explicitly that it treated the text as content (UP10, not a blocker).
 - A hard-killed installer or updater (for example a closed terminal or a power loss) leaves its lock folder
   (`.adm-lock-<provider>` next to the skills folder) for up to 60 minutes. Until then, the next run refuses and its
   message says which folder to remove if no other run is active; after 60 minutes the next run removes it itself.
