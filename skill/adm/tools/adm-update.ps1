@@ -1,32 +1,38 @@
-# Autonomous Delivery Mode (ADM) installer for Windows (Windows PowerShell 5.1 or PowerShell 7).
+# Autonomous Delivery Mode (ADM) installer and resident updater for Windows (Windows PowerShell 5.1 or PowerShell 7).
 #
-#   powershell -ExecutionPolicy Bypass -File install.ps1 [ACTION] [-Claude] [-Codex] [-CodexLegacy] [-Force]
-#                                                        [-DryRun] [-AllowMajor]
+# As the resident updater (this file inside an installed skill folder, adm\tools\adm-update.ps1):
+#   powershell -ExecutionPolicy Bypass -File adm-update.ps1 [ACTION] [-Claude] [-Codex] [-CodexLegacy]
+#                                                           [-AllowMajor] [-Force] [-DryRun]
 #
-#   install                  install ADM from this folder (the default action)
-#   update                   update installed copies from this folder
-#   update -FromRelease      download the latest official release, verify it, then update
+#   version                  show the installed versions and where ADM is installed (offline, changes nothing)
+#   check-update             show whether a newer official release exists (changes nothing)
+#   update                   download the latest official release, verify it, then update every installed copy
+#                            (-FromRelease is accepted and means the same)
 #   update -FromZip FILE     update from a downloaded release archive (.zip or .tar.gz), checked against the
 #                            SHA256SUMS file next to it (or -Sha256 HASH)
-#   check-update             show whether a newer official release exists (changes nothing)
-#   rollback                 restore the previous version kept by the last update
+#   rollback                 restore the previous version kept by the last update (-DryRun shows what)
 #   verify | doctor          check the installation (doctor adds hints about your environment)
-#   uninstall                remove what this installer installed
+#
+# As the installer (install.ps1 in a release folder; it runs this file):
+#   powershell -ExecutionPolicy Bypass -File install.ps1 [install|update|uninstall|...] [options as above]
+#   install (default) and update install from that folder; update -FromRelease and the actions above also work.
 #
 # It only creates, replaces or removes the skill folder "adm" (with a marker file inside it) in:
 #   Claude Code: %CLAUDE_CONFIG_DIR% or %USERPROFILE%\.claude, then \skills\adm
 #   Codex:       %USERPROFILE%\.agents\skills\adm   (or %CODEX_HOME% / %USERPROFILE%\.codex \skills\adm with -CodexLegacy)
-# and keeps backups in %USERPROFILE%\.adm-backups. It never edits instruction files, settings, permissions, hooks or
-# MCP configuration, and never touches ADM progress records in your projects. Only check-update and
-# update -FromRelease use the network, and only to reach the official GitHub repository. Downloaded files are
-# treated as data and never executed. See docs\INSTALL.md.
+# and keeps backups in %USERPROFILE%\.adm-backups. It never edits instruction files, settings, permissions, hooks,
+# MCP or plugin configuration, and never touches ADM progress records in your projects. Only check-update and update
+# use the network, and only to reach the official GitHub repository. Downloaded files are treated as data and never
+# executed. After installing, updating or rolling back, start a NEW session.
 [CmdletBinding()]
 param(
   [Parameter(Position = 0)]
-  [ValidateSet('install', 'update', 'verify', 'doctor', 'uninstall', 'check-update', 'rollback')][string]$Action = 'install',
+  [ValidateSet('install', 'update', 'verify', 'doctor', 'uninstall', 'check-update', 'rollback', 'version')][string]$Action,
   [switch]$Claude, [switch]$Codex, [switch]$CodexLegacy, [switch]$Force, [switch]$DryRun, [switch]$AllowMajor,
   [switch]$FromRelease, [string]$FromZip, [string]$Sha256, [switch]$Help,
   [string]$HomeDir = $env:USERPROFILE,
+  # Set by install.ps1: run as the installer for that release folder. Without it, this is the resident updater.
+  [string]$PackageRoot,
   # Test-only parameters, used by tests/test_install.py. They are never read from the environment.
   [string]$TestReleaseSource, [string]$TestFault, [string]$TestGh
 )
@@ -39,7 +45,20 @@ $RepoSlug = 'Darjjj/autonomous-delivery-mode'
 $OfficialApi = "https://api.github.com/repos/$RepoSlug/releases/latest"
 $OfficialDl = "https://github.com/$RepoSlug/releases/download"
 $KeepPrevious = 2
-$Trouble = 'docs\TROUBLESHOOTING.md'
+if ($PackageRoot) {
+  $Mode = 'package'; $Trouble = 'docs\TROUBLESHOOTING.md'; $Me = 'powershell -ExecutionPolicy Bypass -File install.ps1'
+  if (-not $Action) { $Action = 'install' }
+} else {
+  $Mode = 'resident'; $Trouble = "https://github.com/$RepoSlug/blob/main/docs/TROUBLESHOOTING.md"
+  $Me = "powershell -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+  if (-not $Action) { $Action = 'version' }
+  if ($Action -in 'install', 'uninstall') {
+    Write-Output "The resident updater only checks, updates and rolls back ADM. To $Action, run install.ps1 from a release"
+    Write-Output "folder (see https://github.com/$RepoSlug#quick-start)."
+    exit 2
+  }
+  if ($Action -eq 'update' -and -not $FromZip) { $FromRelease = [switch]$true }
+}
 
 if ($Help) {
   foreach ($line in @(Get-Content -LiteralPath $PSCommandPath | Select-Object -Skip 1)) {
@@ -51,7 +70,7 @@ if ($Help) {
 # Prints everything a function returned except its last item, then exits with that last item.
 # Runs a release function, printing its output as it comes, and exits with the number it returned.
 function Invoke-AndExit([scriptblock]$Block) { $rc = 1; & $Block | ForEach-Object { if ($_ -is [int]) { $rc = $_ } else { $_ } }; exit $rc }
-function Stop-Usage([string]$Text) { Write-Output $Text; Write-Output 'Run install.ps1 -Help for the options.'; exit 2 }
+function Stop-Usage([string]$Text) { Write-Output $Text; Write-Output "Run $Me -Help for the options."; exit 2 }
 if ($FromRelease -or $FromZip) {
   if ($Action -ne 'update') { Stop-Usage '-FromRelease and -FromZip only work with: update' }
   if ($FromRelease -and $FromZip) { Stop-Usage 'Use either -FromRelease or -FromZip, not both.' }
@@ -72,10 +91,15 @@ $Cwd = (Get-Location -PSProvider FileSystem).ProviderPath
 function Get-Full([string]$P) { if ([IO.Path]::IsPathRooted($P)) { [IO.Path]::GetFullPath($P) } else { [IO.Path]::GetFullPath((Join-Path $Cwd $P)) } }
 if (-not $HomeDir) { Write-Output 'ERROR: no home folder (USERPROFILE is not set).'; exit 1 }
 $HomeDir = Get-Full $HomeDir
-$Src = Join-Path $PSScriptRoot 'skill\adm'
 $Version = 'unknown'
-if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'VERSION')) {
-  $Version = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'VERSION') -Raw).Trim()
+if ($Mode -eq 'package') {
+  $PackageRoot = Get-Full $PackageRoot
+  $Src = Join-Path $PackageRoot 'skill\adm'
+  if (Test-Path -LiteralPath (Join-Path $PackageRoot 'VERSION')) { $Version = (Get-Content -LiteralPath (Join-Path $PackageRoot 'VERSION') -Raw).Trim() }
+} else {
+  $Src = Split-Path $PSScriptRoot -Parent
+  $mv = @(Get-Content -LiteralPath (Join-Path $Src '.adm-install') -ErrorAction SilentlyContinue | Where-Object { $_.StartsWith('version=') })
+  if ($mv.Count) { $Version = $mv[0].Substring(8) }
 }
 $ClaudeBase = Get-Full $(if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HomeDir '.claude' })
 $CodexHome = Get-Full $(if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HomeDir '.codex' })
@@ -472,12 +496,81 @@ function Verify-One([string]$Label, [string]$T) {
     $cur = Get-Manifest $T
     Check ($cur -eq (Get-Recorded $T)) 'no local changes since install'
     Write-Output "INFO  ${Label}: installed v$(Get-MarkerVersion $T), specification $(Get-SpecVersion $T)"
-    if ($cur -eq (Get-Manifest $Src)) { Write-Output "PASS  ${Label}: matches this package (v$Version)" }
-    else { Write-Output "INFO  ${Label}: differs from this package (installed v$(Get-MarkerVersion $T), package v$Version); run update" }
+    if ($Mode -eq 'package') {
+      if ($cur -eq (Get-Manifest $Src)) { Write-Output "PASS  ${Label}: matches this package (v$Version)" }
+      else { Write-Output "INFO  ${Label}: differs from this package (installed v$(Get-MarkerVersion $T), package v$Version); run update" }
+    }
+    if (-not "$(Get-MarkerVersion $T)".StartsWith('1.0.') -and -not ((Test-Path -LiteralPath (Join-Path $T 'tools\adm-update.ps1')) -and (Test-Path -LiteralPath (Join-Path $T 'tools\adm-update.sh')))) {
+      Write-Output "WARN  ${Label}: the resident updater (tools\adm-update.ps1, tools\adm-update.sh) is missing"
+    }
   }
   if ($script:bad) { 'fail' } else { 'pass' }
 }
 
+# -- Claude Code plugin detection ---------------------------------------------------------------------------------
+# Reads provider files only (no network, no provider CLI). They are Claude Code internals, not a stable interface,
+# so anything unexpected means "could not check". The installer never edits, disables or removes a plugin install.
+function Get-PluginInfo {
+  $f = Join-Path $ClaudeBase 'plugins\installed_plugins.json'
+  if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { return $null }
+  try { $j = (Get-Content -LiteralPath $f -Raw) | ConvertFrom-Json } catch { return $null }
+  $holder = if ($j.PSObject.Properties['plugins']) { $j.plugins } else { $j }
+  $prop = @($holder.PSObject.Properties | Where-Object { $_.Name -like 'adm@*' })[0]
+  if (-not $prop) { return $null }
+  $entry = @($prop.Value)[0]
+  $info = [ordered]@{ Key = $prop.Name; Version = [string]$entry.version; Path = [string]$entry.installPath; IsAdm = $false; Disabled = $false; AutoUpdate = $false }
+  if ($info.Path -and ((Read-Text (Join-Path $info.Path 'adm\references\ADM-SPEC.md')) -match 'Autonomous Delivery Mode')) { $info.IsAdm = $true }
+  $sf = Join-Path $ClaudeBase 'settings.json'
+  if (Test-Path -LiteralPath $sf -PathType Leaf) {
+    try {
+      $st = (Get-Content -LiteralPath $sf -Raw) | ConvertFrom-Json
+      if ($st.enabledPlugins -and $st.enabledPlugins.PSObject.Properties[$info.Key] -and $st.enabledPlugins.($info.Key) -eq $false) { $info.Disabled = $true }
+      $mkt = $info.Key.Substring(4)
+      if ($st.extraKnownMarketplaces -and $st.extraKnownMarketplaces.PSObject.Properties[$mkt] -and $st.extraKnownMarketplaces.$mkt.autoUpdate -eq $true) { $info.AutoUpdate = $true }
+    } catch {}
+  }
+  [pscustomobject]$info
+}
+function Show-PluginReport([string]$ScriptVersion) {
+  $pl = Get-PluginInfo
+  if (-not $pl) { return }
+  $v = if ($pl.Version) { $pl.Version } else { 'unknown' }
+  if (-not $pl.IsAdm) { Write-Output "WARN  another Claude Code plugin named adm is installed ($($pl.Key)); it competes for /adm." }
+  elseif ($ScriptVersion) {
+    Write-Output "WARN  ADM is also installed as a Claude Code plugin ($($pl.Key) v$v; script copy v$ScriptVersion). Keep one."
+    Write-Output '      /adm runs the script copy; /adm:adm runs the plugin copy. They update separately.'
+    if ($pl.Version -and $pl.Version -ne $ScriptVersion) { Write-Output "WARN  version mismatch: plugin copy v$($pl.Version), script copy v$ScriptVersion" }
+  } else {
+    Write-Output "INFO  claude: installed as a Claude Code plugin ($($pl.Key) v$v), not by this installer. Use /adm:adm."
+    Write-Output "      Update (your decision): claude plugin marketplace update $($pl.Key.Substring(4)), then claude plugin update $($pl.Key)."
+    Write-Output "      Uninstall: claude plugin uninstall $($pl.Key)"
+  }
+  if ($pl.Disabled) { Write-Output "INFO  the plugin $($pl.Key) is installed but disabled." }
+  if ($pl.AutoUpdate) { Write-Output "WARN  auto-update is on for the marketplace of $($pl.Key): the plugin may update without asking, against ADM's update policy. Turn it off under /plugin > Marketplaces." }
+}
+function Show-VersionMismatch {
+  $v1 = if ((Test-Entry $ClaudeT) -and (Test-Ours $ClaudeT)) { Get-MarkerVersion $ClaudeT } else { '' }
+  $v2 = if ((Test-Entry $CodexT) -and (Test-Ours $CodexT)) { Get-MarkerVersion $CodexT } else { '' }
+  if ($v1 -and $v2 -and $v1 -ne $v2) { Write-Output "WARN  version mismatch: Claude Code has v$v1, Codex has v$v2. Run update so both use the same version." }
+}
+function Get-FmVersion([string]$File) { $m = [regex]::Match((Read-Text $File), '(?m)^version: ([0-9][0-9.]*)'); if ($m.Success) { $m.Groups[1].Value } else { '' } }
+function Show-Version {
+  if ($Mode -eq 'resident') { Write-Output "ADM resident updater in $Src" } else { Write-Output "ADM package v$Version" }
+  $any = $false
+  foreach ($t in @($ClaudeT, $AgentsSkill, $LegacySkill)) {
+    if (-not (Test-Entry $t)) { continue }
+    $any = $true
+    $how = if (Test-Ours $t) { "script install v$(Get-MarkerVersion $t)" } else { 'not installed by this installer' }
+    Write-Output "  $(Get-Label $t): $t ($how)"
+    $ad = [regex]::Match((Read-Text (Join-Path $t 'SKILL.md')), '(?m)^# ADM adapter v([0-9][0-9.]*)')
+    Write-Output "    adapter $(if ($ad.Success) { $ad.Groups[1].Value }), spec $(Get-SpecVersion $t), record format $(Get-FmVersion (Join-Path $t 'references\ADM-RECORD-FORMAT.md')), commands $(Get-FmVersion (Join-Path $t 'references\ADM-COMMANDS.md'))"
+  }
+  $pl = Get-PluginInfo
+  if ($pl -and $pl.IsAdm) { $any = $true; Write-Output "  claude plugin: $($pl.Key) v$(if ($pl.Version) { $pl.Version } else { 'unknown' }) (/adm:adm)" }
+  if (-not $any) { Write-Output '  ADM is not installed in the standard locations.' }
+  Show-VersionMismatch
+  Write-Output 'Nothing was changed (offline).'
+}
 function Test-OnPath([string]$Name) { [bool](Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue) }
 function Show-Detection {
   Write-Output 'Looking for Claude Code and Codex:'
@@ -505,9 +598,12 @@ function Show-DoctorHints {
     $prev = @(Get-PreviousDirs $l)
     if ($prev.Count -and (Test-Path -LiteralPath (Join-Path $prev[0] 'adm'))) { Write-Output "  - ${l}: a previous version (v$(Get-MarkerVersion (Join-Path $prev[0] 'adm'))) is kept for 'rollback'." }
   }
-  $v1 = if ((Test-Entry $ClaudeT) -and (Test-Ours $ClaudeT)) { Get-MarkerVersion $ClaudeT } else { '' }
-  $v2 = if ((Test-Entry $CodexT) -and (Test-Ours $CodexT)) { Get-MarkerVersion $CodexT } else { '' }
-  if ($v1 -and $v2 -and $v1 -ne $v2) { Write-Output "  - Claude Code has v$v1 but Codex has v$v2. Run update so both use the same version." }
+  foreach ($o in '.claude\skills\adm', '.claude\commands\adm.md', '.agents\skills\adm') {
+    if (Test-Entry (Join-Path $Cwd $o)) { Write-Output "  - This folder has $o`: in this project it takes over a bare /adm (`$adm in Codex). With the Claude Code plugin, /adm:adm still reaches ADM." }
+  }
+  if ((Read-Text (Join-Path $CodexHome 'config.toml')) -match '(?m)^\[plugins\."adm@') {
+    Write-Output "  - Codex has a plugin named adm configured in $(Join-Path $CodexHome 'config.toml'); ADM ships no Codex plugin, so it was installed from elsewhere."
+  }
   Write-Output "  - Codex on Windows: its default sandbox can block reading skill files; if `$adm stops because it cannot read the specification, see $Trouble#codex-on-windows-blocks-every-read."
   Write-Output '  - ADM never changes permission modes. Avoid bypass modes (for example --dangerously-skip-permissions, or Codex''s'
   Write-Output '    full-access/no-approval modes) with ADM: they remove the runtime safety net ADM relies on (docs\LIMITATIONS.md).'
@@ -518,7 +614,7 @@ function Show-DoctorHints {
 function Show-OfflineHint {
   Write-Output '  Offline path: on any connection, download autonomous-delivery-mode-v<version>.zip and SHA256SUMS from'
   Write-Output "  https://github.com/$RepoSlug/releases/latest into one folder, then run:"
-  Write-Output '    powershell -ExecutionPolicy Bypass -File install.ps1 update -FromZip <folder>\autonomous-delivery-mode-v<version>.zip'
+  Write-Output "    $Me update -FromZip <folder>\autonomous-delivery-mode-v<version>.zip"
 }
 # Downloads $Url to $Out. Sets $script:GetOk.
 function Invoke-Get([string]$Url, [string]$Out) {
@@ -733,7 +829,7 @@ function Invoke-ReleaseUpdate {
   }
   if (-not $any) {
     Write-Output 'ADM is not installed in the selected locations, so there is nothing to update.'
-    Write-Output '  Install it first with: powershell -ExecutionPolicy Bypass -File install.ps1'; return 1
+    Write-Output '  Install it first with install.ps1 from a release folder (README, Quick start).'; return 1
   }
   $tmp = New-TempDir
   try {
@@ -823,7 +919,7 @@ function Invoke-CheckUpdate {
   elseif (Test-VersionLower $oldest $script:RelVer) {
     if (Test-MajorChange $oldest $script:RelVer) { Write-Output 'A new MAJOR version is available. Read its release notes; updating needs -AllowMajor.' }
     else { Write-Output 'An update is available.' }
-    Write-Output 'To update: powershell -ExecutionPolicy Bypass -File install.ps1 update -FromRelease'
+    if ($Mode -eq 'resident') { Write-Output "To update: $Me update" } else { Write-Output "To update: $Me update -FromRelease" }
   } else { Write-Output 'You are up to date.' }
   Write-Output 'Nothing was changed.'
   0
@@ -882,16 +978,18 @@ switch ($Action) {
     if ($Action -eq 'update' -and $doCodex -and -not $CodexLegacy -and (Test-Entry $LegacySkill) -and (Test-Ours $LegacySkill)) {
       Deploy-One 'codex-legacy' $LegacySkill $Src $Version 'update'; if (-not $script:DeployOk) { $ok = $false }
     } elseif ($doCodex -and (Test-Entry $CodexOther)) { Write-Output "WARNING: another 'adm' skill exists at $CodexOther; Codex may list two." }
+    if ($doClaude -and (Test-Entry $ClaudeT) -and (Test-Ours $ClaudeT)) { Show-PluginReport (Get-MarkerVersion $ClaudeT) }
     Write-Output ''
     Write-Output 'Result:'; $script:Summary
     if ($ok -and -not $DryRun) {
       Write-Output 'Done. Start a NEW session, then type:  /adm <your task>  (Claude Code)  or  $adm <your task>  (Codex).'
-      Write-Output 'Check the installation any time with: powershell -ExecutionPolicy Bypass -File install.ps1 doctor'
-    } elseif (-not $ok) { Write-Output 'Some providers were not changed (see above). Run install.ps1 doctor for details.' }
+      Write-Output "Check the installation any time with: $Me doctor"
+    } elseif (-not $ok) { Write-Output "Some providers were not changed (see above). Run $Me doctor for details." }
     if ($ok) { exit 0 } else { exit 1 }
   }
   'check-update' { Invoke-AndExit { Invoke-CheckUpdate } }
   'rollback' { Invoke-AndExit { Invoke-Rollback } }
+  'version' { Show-Version; exit 0 }
   'uninstall' {
     $doClaude = [bool]$Claude; $doCodex = [bool]$Codex
     if (-not $doClaude -and -not $doCodex) { $doClaude = $true; $doCodex = $true }
@@ -907,10 +1005,16 @@ switch ($Action) {
     $results = @()
     foreach ($pair in @(@($doClaude, 'claude', $ClaudeT), @($doCodex, (Get-Label $CodexT), $CodexT))) {
       if ($pair[0]) { $r = @(Verify-One $pair[1] $pair[2]); if ($r.Count -gt 1) { $r[0..($r.Count - 2)] }; $results += $r[-1] }
+      if ($pair[1] -eq 'claude' -and $pair[0]) {
+        $sv = if ((Test-Entry $ClaudeT) -and (Test-Ours $ClaudeT)) { Get-MarkerVersion $ClaudeT } else { '' }
+        Show-PluginReport $sv
+        if (-not $sv) { $pl = Get-PluginInfo; if ($pl -and $pl.IsAdm) { $results += 'pass' } }
+      }
     }
     foreach ($o in @($CodexOther, (Join-Path $ClaudeBase 'commands\adm.md'), (Join-Path $CodexHome 'prompts\adm.md'))) {
       if (Test-Entry $o) { Write-Output "WARN  another 'adm' definition exists at $o (it may compete with this one)" }
     }
+    Show-VersionMismatch
     if ($Action -eq 'doctor') { Show-DoctorHints }
     if (-not ($results | Where-Object { $_ -ne 'missing' })) { Write-Output 'VERIFY: FAIL (ADM is not installed)'; exit 1 }
     if ($results -contains 'fail') { Write-Output 'VERIFY: FAIL'; exit 1 }
