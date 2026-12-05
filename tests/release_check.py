@@ -326,8 +326,11 @@ def run_block(kind, code, home, tmp):
 
 
 def verify_install(kind, home, tmp, ver):
-    """Runs the installed package's own verify from the folder the Quick Start unpacked."""
-    pkg = next(Path(tmp).rglob(f'{DIST}-v{ver}/install.ps1' if kind == 'windows' else f'{DIST}-v{ver}/install.sh'))
+    """Runs verify with the checked-out installer of the same version (where `mktemp -d` unpacked the download
+    differs between systems, so the unpacked copy isn't searched for)."""
+    if (REPO / 'VERSION').read_text(encoding='utf-8').strip() != ver:
+        return 1, 'the checkout is not the version under test'
+    pkg = REPO / ('install.ps1' if kind == 'windows' else 'install.sh')
     if kind == 'windows':
         code = f"& '{pkg}' verify -HomeDir '{home}'"
         return run_block('windows', code, home, tmp)
