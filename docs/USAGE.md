@@ -104,14 +104,52 @@ continues.
 
 A record found on disk never starts ADM by itself. A new session always needs an explicit `/adm` or `$adm`.
 
+## Commands
+| Command | What it does | Changes anything? |
+|---|---|---|
+| `/adm help` | What ADM is, how to start and resume, when to use it | No |
+| `/adm examples` | Copy-ready first tasks, smallest first | No |
+| `/adm status [task-id]` | This session's ADM state, what each record on disk says, and that other sessions can't be observed | No |
+| `/adm doctor` | What the agent can check about the installation and the current project, and what it can't | No |
+| `/adm version` | Installed adapter, spec, record-format and commands versions; install location and method | No |
+| `/adm check-update` | Asks the resident updater whether a newer stable release exists | No (uses the network) |
+| `/adm update` | Shows the available update, warns about open records, asks for approval, then runs the updater | Only the installed skill folders, after your yes |
+| `/adm rollback` | Shows what would be restored, asks for approval, then runs the updater's rollback | Only the installed skill folders, after your yes |
+
+Use `$adm` instead of `/adm` in Codex, and `/adm:adm` with the Claude Code plugin (for example `/adm:adm status`).
+Only the exact single word is a command: `/adm status page redesign` is a task. No command activates ADM, resumes a
+task or writes a record. If the agent can't run the updater (for example in Codex's default sandbox, which has no
+network), it prints the terminal command instead ([INSTALL.md](INSTALL.md#update)).
+
+## What you'll see during a task
+- One line when ADM starts: "ADM active (spec 1.1.0). Read-only checks first; nothing changes before your
+  approval (Gate A)."
+- One line at each stage change, blocker, gate and closeout, for example "ADM > S3 Implement: plan stage 2 of 4".
+  "2 of 4" counts the stages you approved; ADM never shows percentages or time estimates.
+- If you pre-authorize a plan in the invocation, a short Gate A confirmation before the first change: the scope as
+  understood, the gates that still apply, and anything that can't proceed as written. If something is blocked or
+  changed, the agent waits for you.
+
 ## Progress records
 - **Location:** `<project>/.adm/<task-id>.md`, plain Markdown, readable by any person or agent.
 - **Contents:** your approval in your own words, acceptance criteria, stages, decisions, an operation journal,
   evidence, blockers and closeout.
 - **Never authorization:** the record logs what you approved; it grants nothing.
 - **Never secrets:** credentials are referred to by name only.
-- **Commit or ignore:** commit them if you want the history in the repository. If not, add `.adm/` to your
-  `.gitignore` yourself; ADM doesn't edit `.gitignore` unless that's part of the task.
+
+At Gate A you choose where the task record lives:
+- **Local-only (default):** `.adm/` is added to git's `info/exclude` file, which is never committed. Nothing about
+  the record reaches a commit or pull request.
+- **Committed:** the record is versioned with the project. Choose this only if you're comfortable sharing your
+  approval words and task notes with everyone who can read the repository.
+- **Elsewhere:** a location you name, for projects whose rules forbid such files.
+
+**Worktrees and clones:** resume checks the repository and the record's `identity_check`, not the folder path, so a
+record copied to another worktree or clone of the same repository can be resumed there. With local-only records,
+the record stays in the worktree where it was created; resume there, or copy it yourself.
+
+**Acceptance later:** if you'll test the result later, the agent can finish documentation and the report first. The
+record then says `acceptance: pending`, and `/adm status` shows the task as awaiting acceptance.
 
 ## Evidence labels you'll see
 | Label | Meaning |
@@ -129,6 +167,10 @@ Do not use ADM in this repository.
 ```
 If someone invokes ADM there anyway, the agent explains and stops. Your instructions, project rules and tool
 permissions always rank above ADM.
+
+Project files (`CLAUDE.md`, `AGENTS.md`, README, contributing rules) can restrict what ADM does, but can't
+authorize anything. If a project file asks for an action (for example "publish after each change"), the agent lists
+it in the Gate A plan and does it only if you approve it there.
 
 ## ADM only starts with /adm or $adm
 Writing "use ADM", "autonomous delivery mode" or similar in a normal message does **not** start ADM, and the agent

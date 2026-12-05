@@ -17,11 +17,10 @@ Read this before relying on ADM. It's a methodology the agent follows, not a sec
   agent that already has them.
 
 ## Untrusted repositories
-ADM ranks your instructions and the project's instruction files (`CLAUDE.md`, `AGENTS.md`) above its own defaults,
-because project rules usually restrict. Specification 1.0 has no rule that project files may only restrict, so a
-repository you didn't write could contain text that claims to approve actions on your behalf. Before using ADM in
-a third-party or cloned repository, read its instruction files, and keep your normal permission prompts. A
-restrict-only rule is planned for specification 1.1.
+Since specification 1.1, project files and any text read from files can only restrict what ADM does: an instruction
+that would permit or require an action takes effect only as approved at Gate A. That rule is still an instruction
+to the model. In a third-party or cloned repository, read its instruction files and keep your normal permission
+prompts. (Specification 1.0 had no restrict-only rule.)
 
 ## What is enforced by the provider
 - **Manual-only activation** relies on each provider's skill metadata:
@@ -33,7 +32,14 @@ restrict-only rule is planned for specification 1.1.
 - **Not an access control:** the skill files are ordinary files. A model could still read them if asked to, and
   the rule that ADM covers only the invoked task, in the current session, is instruction-based.
 
-## Records and recovery
+## Records, recovery and concurrency
+- **Concurrency is detection, not prevention.** ADM lists other open records, a dirty working tree and shared
+  resources, and recommends a separate worktree. It has no locks and can't see whether another session is alive;
+  `/adm status` says so.
+- **Re-anchoring depends on the model following the rule.** After context compaction the agent is told to re-read
+  the record's authorization and standing rules. That is an instruction, not a mechanism.
+- **The status command reports what records say.** A record left `ACTIVE` by a session that ended is shown as
+  "possibly stale", never as live.
 - **Recovery is only as good as the record.** Progress records are written by the agent. If it didn't journal an
   operation before an interruption, the resume protocol can't know about it. Resuming still begins by inspecting
   the real state, but there's no transaction log underneath.
@@ -74,6 +80,20 @@ restrict-only rule is planned for specification 1.1.
   metadata, reinstall or adjust with the installer's options.
 - **Spec version:** the specification is versioned (`1.0.0`). Records store the version that governs them. A
   future major version can change rules for new tasks.
+
+## Commands and the Claude Code plugin
+- **A bare command can be taken over.** A project's own `adm` skill or command takes over a bare `/adm` when ADM is
+  installed only as a plugin, and nothing tells you. Use `/adm:adm`. With a script install, `/adm` stayed with ADM in
+  the same test.
+- **Codex ambiguity (also script installs).** If Codex sees a user-level `adm` skill and a project-level `adm`
+  skill, `$adm` loads neither.
+- **Plugin channel scope.** The plugin was tested headless on Claude Code 2.1.337 on Windows. The interactive
+  screens, autocomplete, macOS and Linux, and installing from GitHub are checked before release (see
+  [VALIDATION.md](VALIDATION.md)).
+- **Manual-only for plugin skills** held in testing. An open upstream report says the flag was once ignored for
+  plugin skills; it is re-checked on each release.
+- **In-agent updates depend on the runtime.** `/adm update` runs the resident updater only where the agent may
+  write to the skill folders and reach the network. Otherwise it prints the terminal command.
 
 ## Not suitable for
 - Work whose architecture or requirements are unresolved.

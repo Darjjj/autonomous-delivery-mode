@@ -131,6 +131,26 @@ You can also run `rollback` to restore the previous version from `~/.adm-backups
 - **"Permission denied":** run it as `sh install.sh` (ZIP downloads may drop the executable bit).
 - **`sha256sum: command not found`:** the installer falls back to `shasum -a 256` (macOS) or `openssl`.
 
+## One install per provider
+Keep one ADM install for each provider: the install script or the Claude Code plugin, not both. If both are
+installed in Claude Code:
+- `/adm` runs the script copy and `/adm:adm` runs the plugin copy;
+- they update separately and can end up on different spec versions;
+- `/adm doctor` and the installer's `verify` warn about it.
+
+To switch from the script to the plugin: `install.ps1 uninstall -Claude` or `sh install.sh uninstall --claude`, then
+install the plugin. To switch back: uninstall the plugin, then run the installer. Records in `.adm/` carry on under
+either copy. The installer never edits, disables or removes a plugin install.
+
+## The resident updater is missing after an interrupted update
+If an update was killed in the middle of the swap, the skill folder (and the updater inside it) can be missing.
+Run the updater kept with the previous version:
+- macOS / Linux: `sh ~/.adm-backups/previous/claude/<newest>/adm/tools/adm-update.sh rollback`
+- Windows: `powershell -ExecutionPolicy Bypass -File $HOME\.adm-backups\previous\claude\<newest>\adm\tools\adm-update.ps1 rollback`
+
+Any updater copy (the other provider's, a kept one, or `install.sh` / `install.ps1` from a release folder) also puts
+the moved-aside copy back when it starts.
+
 ## A tool keeps copying skills between providers
 Some setups sync `~/.claude/skills` into Codex's skills folder. A synced copy has the installer's marker but sits
 in a second location, so Codex may list `adm` twice. `verify` warns about it. Keep one copy per provider.
