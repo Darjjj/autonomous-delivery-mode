@@ -1,7 +1,7 @@
 {
  "label": "smoke-20261205",
  "provider": "claude",
- "date_utc": "2026-12-05 05:09",
+ "date_utc": "2026-12-05 05:11",
  "cli_version": "see original summary",
  "models": [
   "claude-fable-5-2"

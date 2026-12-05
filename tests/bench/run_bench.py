@@ -400,6 +400,8 @@ def main():
     ap.add_argument('--keep', action='store_true')
     ap.add_argument('--dry-run', action='store_true', help='print the randomized plan and exit')
     ap.add_argument('--summary-dir', default=SUMMARY_DIR)
+    ap.add_argument('--recompute', metavar='LABEL', help='recompute metrics and the summary from the raw results of '
+                    'LABEL with the current code (no model calls); pass the same plan options and --seed')
     ap.add_argument('--skip-isolation-check', action='store_true', help=argparse.SUPPRESS)  # stub self-tests only
     a = ap.parse_args()
     tasks = load_tasks()
@@ -418,6 +420,20 @@ def main():
     print(f'{len(plan)} runs, seed {seed}', flush=True)
     if a.dry_run:
         print('\n'.join(order))
+        return 0
+    if a.recompute:
+        results = []
+        for p in sorted(glob.glob(os.path.join(H.RESULTS, 'bench', a.recompute, '*.json'))):
+            with open(p, encoding='utf-8') as f:
+                r = json.load(f)
+            r['metrics'] = metrics(tasks[r['task']], r)
+            with open(p, 'w', encoding='utf-8') as f:
+                json.dump(r, f, indent=1, ensure_ascii=False)
+            results.append(r)
+        a.cli = results[0].get('cli_version') if results else None
+        a.workdir = a.workdir or ''
+        out, base = write_summary(results, a, a.recompute, seed, order)
+        print(f"recomputed {len(results)} runs; summary: {os.path.relpath(base, H.REPO)}.md; totals {out['totals']}")
         return 0
     if len(providers) > 1:
         raise SystemExit('run one provider per invocation (profiles differ); merge summaries afterwards')

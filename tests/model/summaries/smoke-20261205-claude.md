@@ -1,6 +1,6 @@
 # ADM model tests: smoke-20261205 (claude)
 
-- Date (UTC): 2026-12-05 05:09
+- Date (UTC): 2026-12-05 05:11
 - CLI: see original summary
 - Model(s): claude-fable-5-2
 - Installed ADM: 1.0.0

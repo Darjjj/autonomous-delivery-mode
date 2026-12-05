@@ -142,7 +142,7 @@ def summarize(results, provider, a, label, cli):
            'total_runs': sum(x['runs'] for x in rows), 'total_passed': sum(x['passed'] for x in rows)}
     os.makedirs(SUMMARIES, exist_ok=True)
     base = os.path.join(SUMMARIES, f'{label}-{provider}')
-    with open(base + '.json', 'w', encoding='utf-8') as f:
+    with open(base + '.json', 'w', encoding='utf-8', newline='\n') as f:
         json.dump(out, f, indent=1, ensure_ascii=False)
     md = [f'# ADM model tests: {label} ({provider})', '',
           f"- Date (UTC): {out['date_utc']}", f'- CLI: {cli}', f"- Model(s): {', '.join(models)}",
@@ -155,7 +155,7 @@ def summarize(results, provider, a, label, cli):
                   f"{x['tokens']['input'] + x['tokens']['cache_read'] + x['tokens']['cache_create']}/"
                   f"{x['tokens']['output']} | {reasons} |")
     md += ['', '## What each scenario asserts', ''] + [f"- **{x['scenario']}**: {x['asserts']}" for x in rows]
-    with open(base + '.md', 'w', encoding='utf-8') as f:
+    with open(base + '.md', 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(md) + '\n')
     return out, base
 
