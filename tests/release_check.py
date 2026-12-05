@@ -64,6 +64,8 @@ ALLOWED = [
     r'(?i)users[\\/]+(runner~1|runner|runneradmin|you|your-name|name|username|<you>|public|default)\b',
     r'/Users/(you|runner|name|username)\b', r'/home/(runner|you|user|name|username)\b',
     r'@v\d', r'@\{', r'actions/[a-z-]+@', r'@[0-9a-f]{7,}',
+    # Fictional inputs of the summary sanitizer's own test (tests/model/test_graders.py).
+    r'\ba\.b@c\.org\b', r'(?i)users[\\/]+someone\b', r'/home/bob\b',
 ]
 
 
@@ -177,7 +179,8 @@ def check(args):
         cur = sorted(str(p.relative_to(REPO)).replace('\\', '/') for p in (REPO / 'skill/adm').rglob('*') if p.is_file())
         gate.result(f'skill/adm file hashes equal {frozen}', same and cur == sorted(files), f'{len(files)} files')
     else:
-        say(f'INFO  skill/adm may change in v{ver} (no frozen baseline for this version line)')
+        say(f'INFO  skill/adm may change in v{ver} (no frozen baseline); checking its contents instead')
+    skill_checks(gate, ver)
 
     patterns = SECRET_PATTERNS + PRIVACY_PATTERNS + load_private(args.private_patterns)
     if not args.private_patterns or not Path(args.private_patterns).is_file():
@@ -264,6 +267,60 @@ def check(args):
         return 0
     say('RELEASE CHECK: PASS')
     return 0
+
+
+REQUIRED_SKILL_FILES = ['SKILL.md', 'agents/openai.yaml', 'references/ADM-SPEC.md', 'references/ADM-RECORD-FORMAT.md']
+REQUIRED_SKILL_FILES_11 = ['references/ADM-COMMANDS.md', 'tools/adm-update.sh', 'tools/adm-update.ps1']
+
+
+def frontmatter_version(path):
+    m = re.search(r'(?m)^version: (\d+\.\d+\.\d+)', path.read_text(encoding='utf-8')) if path.is_file() else None
+    return m.group(1) if m else ''
+
+
+def skill_checks(gate, ver):
+    """The skill folder's manifest, manual-only flags, versions and packaging, for every release."""
+    skill = REPO / 'skill/adm'
+    need = REQUIRED_SKILL_FILES + ([] if ver.startswith('1.0.') else REQUIRED_SKILL_FILES_11)
+    missing = [f for f in need if not (skill / f).is_file()]
+    gate.result('skill/adm has every required file', not missing, ', '.join(missing) or f'{len(need)} files')
+    links = [str(p) for p in skill.rglob('*') if p.is_symlink()]
+    gate.result('skill/adm contains no links', not links, ', '.join(links))
+    text = (skill / 'SKILL.md').read_text(encoding='utf-8') if (skill / 'SKILL.md').is_file() else ''
+    yaml = (skill / 'agents/openai.yaml').read_text(encoding='utf-8') if (skill / 'agents/openai.yaml').is_file() else ''
+    gate.result('manual-only flags (Claude Code and Codex) and skill name',
+                bool(re.search(r'(?m)^disable-model-invocation: true\s*$', text)) and bool(re.search(r'(?m)^name: adm\s*$', text))
+                and bool(re.search(r'(?m)^\s+allow_implicit_invocation: false\s*$', yaml)))
+    spec = frontmatter_version(skill / 'references/ADM-SPEC.md')
+    gate.result('specification major version equals the package major version', spec.split('.')[0] == ver.split('.')[0],
+                f'spec {spec or "missing"}, package {ver}')
+    for f in ('references/ADM-RECORD-FORMAT.md', 'references/ADM-COMMANDS.md'):
+        if (skill / f).is_file():
+            v = frontmatter_version(skill / f)
+            gate.result(f'{f} has major version {spec.split(".")[0]}', v.split('.')[0] == spec.split('.')[0], v or 'no version')
+    plugin = REPO / 'skill/.claude-plugin/plugin.json'
+    if plugin.is_file():
+        pv = json.loads(plugin.read_text(encoding='utf-8')).get('version')
+        gate.result('Claude Code plugin version equals VERSION (plugin users only get an update when it changes)',
+                    pv == ver, f'plugin.json {pv}, VERSION {ver}')
+        for mp in (REPO / '.claude-plugin/marketplace.json', REPO / '.agents/plugins/marketplace.json'):
+            if mp.is_file():
+                entries = json.loads(mp.read_text(encoding='utf-8')).get('plugins', [])
+                gate.result(f'{mp.relative_to(REPO).as_posix()} declares no plugin version of its own',
+                            all('version' not in e for e in entries))
+        codex = REPO / '.agents/plugins/marketplace.json'
+        if codex.is_file():
+            pol = [e.get('policy', {}).get('installation') for e in json.loads(codex.read_text(encoding='utf-8')).get('plugins', [])]
+            gate.result('Codex plugin distribution stays NOT_AVAILABLE', pol and all(x == 'NOT_AVAILABLE' for x in pol), str(pol))
+        gate.result('no Codex plugin manifest is shipped', not (REPO / 'skill/.codex-plugin').exists())
+    if not ver.startswith('1.0.'):
+        for f, needle in (('install.sh', 'skill/adm/tools/adm-update.sh'), ('install.ps1', 'skill\\adm\\tools\\adm-update.ps1')):
+            gate.result(f'{f} runs the resident updater for its release folder', needle in (REPO / f).read_text(encoding='utf-8'))
+    files = sorted(p for p in skill.rglob('*') if p.is_file())
+    tree = git('rev-parse', 'HEAD:skill/adm').decode().strip()
+    say(f'INFO  skill/adm at HEAD: git tree {tree}; {len(files)} files:')
+    for p in files:
+        say(f'      {sha256(p.read_bytes())}  {p.relative_to(REPO).as_posix()}')
 
 
 def archive_members(path):

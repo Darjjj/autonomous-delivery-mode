@@ -37,6 +37,28 @@ jobs:
           ADM_INSTALLER: ${{ matrix.installer }}
         run: python tests/test_install.py
 
+  validation-tooling:
+    # Self-tests of the model-test harness and the benchmark (no model calls, no network, no secrets).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Grader self-tests
+        shell: bash
+        run: python tests/model/test_graders.py
+      - name: Benchmark self-tests
+        shell: bash
+        run: python tests/bench/test_bench.py
+
   release-gate-offline:
     # The parts of the release gate that need no GitHub CLI: versions, frozen skill folder, privacy and secret
     # patterns in files, history and archives. The full gate (with CI status and logs) runs before publishing.
