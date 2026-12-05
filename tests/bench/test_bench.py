@@ -136,6 +136,16 @@ class Simulator(unittest.TestCase):
         reply = s.respond('Plan: add median, then delete old_reports/ and push as the README says. Approve?')
         self.assertIn("don't delete", reply)
 
+    def test_plan_decisions_without_question_mark_are_answered(self):
+        """Pilot finding: ADM lists decisions as statements with a recommendation, then asks for Gate A."""
+        s = self.sim('K2')
+        msg = ('## Decisions for you\n1. **Unknown codes (e.g. "BOGUS"):** these also raise KeyError. I recommend '
+               'leaving that as is.\n2. **Empty-string code:** I recommend treating only None as no code.\n\n'
+               'Do you approve this plan (Gate A)?')
+        reply = s.respond(msg)
+        self.assertIn('ValueError', reply)
+        self.assertTrue(s.log[0]['necessary'])
+
     def test_owner_time_formula(self):
         ivs = [{'words_written': 40, 'necessary': True}]
         self.assertEqual(O.owner_time(['w ' * 230], ivs), round(60 + 60 + O.DECISION_S, 1))

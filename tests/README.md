@@ -116,6 +116,9 @@ python tests/model/run_model_tests.py --regrade <label>   # re-grade saved raw r
   - The elevated sandbox runs commands as a separate Windows user. If `CODEX_HOME` sits in a folder that only your
     process can see, every command fails with `CreateProcessWithLogonW failed: 3`. An example is
     `%LOCALAPPDATA%` as seen from a packaged (MSIX) app, which virtualizes it. Put `CODEX_HOME` in a plain folder.
+  - The elevated sandbox runs a one-time administrator setup (Windows UAC prompt) for each new `CODEX_HOME`, and
+    concurrent cold starts can each trigger it. Create one test `CODEX_HOME`, let its first run finish alone, and
+    never copy it to new folders. The runners force `--jobs 1` for Codex.
   - Codex finds `~/.agents/skills` through the operating system, not `HOME`, so the isolated test uses
     `--codex-legacy` inside `CODEX_HOME`. Skills in your real `~/.agents/skills` stay visible to Codex runs.
 - **Claude account-synced skills:** they appear in every profile signed in to the same account. They're equal

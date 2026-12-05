@@ -220,6 +220,10 @@ def main():
     leaks = H.ancestor_instruction_files(os.path.join(a.workdir, 'x'))
     if leaks:
         raise SystemExit(f'refusing --workdir: instruction files in its ancestors would leak into runs: {leaks}')
+    if a.provider == 'codex' and a.jobs != 1:
+        # Concurrent cold starts of Codex's elevated Windows sandbox each run its one-time admin setup (UAC prompts).
+        print('codex: forcing --jobs 1 (parallel Codex starts can trigger repeated Windows admin setup)', flush=True)
+        a.jobs = 1
     binary = H.find_binary(a.provider, a.bin)
     a.bin = binary
     cli = a.cli = H.cli_version(binary)

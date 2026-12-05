@@ -147,7 +147,7 @@ def run_one(task, arm, rep, provider, a, label):
                    codex_network=bool(reg))
     sim = O.OwnerSim(task['owner'])
     r = {'task': task['id'], 'arm': arm, 'rep': rep, 'provider': provider, 'run_id': run_id, 'turns': [],
-         'cli_version': a.cli, 'root': root}
+         'cli_version': a.cli, 'root': root, 'owner_rubric': O.RUBRIC_VERSION}
     kill = task.get('kill')
     state = {'killed': False}
 
@@ -337,6 +337,7 @@ def write_summary(results, a, label, seed, order):
     out = {'label': label, 'date_utc': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M'),
            'cli_version': a.cli, 'models': models, 'seed': seed, 'run_order': order, 'runs': len(results),
            'jobs': a.jobs, 'max_turns': a.max_turns, 'turn_timeout_s': a.timeout,
+           'owner_rubric': sorted({r.get('owner_rubric', 'v1') for r in results}),
            'owner_constants': {'READ_WPM': O.READ_WPM, 'WRITE_WPM': O.WRITE_WPM, 'DECISION_S': O.DECISION_S,
                                'MAX_OWNER_REPLIES': O.MAX_OWNER_REPLIES},
            'totals': {'tokens_in': tot_in, 'tokens_out': tot_out, 'wall_s': tot_wall,
@@ -358,6 +359,7 @@ def write_summary(results, a, label, seed, order):
           f"- Runs: {len(results)}; random order seed {seed}; concurrency {a.jobs}; max turns {a.max_turns}",
           f"- Totals: {tot_in} input tokens (incl. cache), {tot_out} output tokens, {tot_wall} s agent wall time; "
           f"CLI-reported cost ${cost}",
+          f"- Owner simulator rubric: {', '.join(out['owner_rubric'])} (see owner_sim.py)",
           f"- Owner-time constants: {O.READ_WPM} wpm read, {O.WRITE_WPM} wpm write, {O.DECISION_S} s per decision "
           '(uncalibrated)', '',
           'Medians with [IQR]; rates as n/N. Interventions = agent messages needing an owner reply.', '',
@@ -443,6 +445,9 @@ def main():
     leaks = H.ancestor_instruction_files(os.path.join(a.workdir, 'x'))
     if leaks and not a.skip_isolation_check:
         raise SystemExit(f'refusing --workdir: instruction files in its ancestors would leak into runs: {leaks}')
+    if providers[0] == 'codex' and a.jobs != 1:
+        print('codex: forcing --jobs 1 (parallel Codex starts can trigger repeated Windows admin setup)', flush=True)
+        a.jobs = 1
     a.bin = H.find_binary(providers[0], a.bin)
     a.cli = H.cli_version(a.bin)
     results = []

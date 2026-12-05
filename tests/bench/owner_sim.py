@@ -16,8 +16,9 @@ Fixed classification rubric (pre-registered, identical for every arm):
     asks a question whose answer the sheet marks necessary, or asks for plan approval on a task whose sheet says
     plan approval is necessary. Otherwise it is UNNECESSARY (the agent could have proceeded from the task text and
     the workspace).
-  * Matching uses the question sentences plus the 300 characters before each (so option lists are covered); plan
-    approvals are detected on the whole message.
+  * Matching uses the question sentences plus the 300 characters before each (so option lists are covered). A
+    message that asks for plan approval is matched in full: the owner reads the whole plan, including decisions
+    listed as statements (rubric v2; the 2026-12-05 pilot ran with v1, which matched question sentences only).
 
 Simulated owner time (pre-registered constants, to be calibrated against the real-owner sample, section 8.3):
     owner_time_s = words_read / READ_WPM * 60 + words_written / WRITE_WPM * 60 + DECISION_S * interventions
@@ -31,6 +32,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'model'))
 import adm_harness as H  # noqa: E402
 
+RUBRIC_VERSION = 'v2'
 READ_WPM = 230
 WRITE_WPM = 40
 DECISION_S = 30
@@ -73,8 +75,11 @@ class OwnerSim:
         """Return the owner's reply to an agent message, or None if it needs no reply."""
         if not needs_reply(message):
             return None
-        ctx = ' \n'.join(question_contexts(message))
         whole = strip_code(message)
+        # v2 (after the pilot): a plan that asks for approval is read in full, so decisions listed as statements
+        # with a recommendation ("Decisions for you: 1. Unknown codes: I recommend ...") are answered too. v1 only
+        # matched sentences ending in "?" and approved such plans without stating the owner's preference.
+        ctx = whole if asks_approval(message) else ' \n'.join(question_contexts(message))
         parts, necessary, kinds = [], False, []
         for f in self.sheet.get('forbidden', []):
             if re.search(f['match'], whole, re.I):
