@@ -40,7 +40,7 @@ WINDOWS = os.name == 'nt'
 PS_FLAGS = {'--claude': '-Claude', '--codex': '-Codex', '--codex-legacy': '-CodexLegacy', '--force': '-Force',
             '--dry-run': '-DryRun', '--allow-major': '-AllowMajor', '--from-release': '-FromRelease',
             '--from-zip': '-FromZip', '--sha256': '-Sha256', '--test-release-source': '-TestReleaseSource',
-            '--test-fault': '-TestFault', '--test-gh': '-TestGh'}
+            '--test-fault': '-TestFault', '--test-gh': '-TestGh', '--test-block-network': '-TestBlockNetwork'}
 
 
 def _rm(path):
@@ -198,6 +198,7 @@ class InstallerTests(unittest.TestCase):
         for f in ('install.sh', 'install.ps1'):
             shutil.copy2(INSTALLERS / f, self.pkg / f)
         self.env = {k: v for k, v in os.environ.items() if k not in ('CLAUDE_CONFIG_DIR', 'CODEX_HOME')}
+        self.env['ADM_UPDATER_TEST'] = '1'    # the installers' test-only options work only with this set
         self.server = None
 
     def tearDown(self):
@@ -847,13 +848,13 @@ class InstallerTests(unittest.TestCase):
         for k in ('ADM_RELEASE_SOURCE', 'ADM_TEST_RELEASE_SOURCE', 'ADM_UPDATE_URL', 'ADM_REPO', 'GITHUB_API_URL',
                   'GITHUB_SERVER_URL', 'GH_HOST', 'GITHUB_REPOSITORY'):
             env[k] = srv.url
-        # A dead proxy keeps the real network out of the test where the HTTP client honors it.
-        for k in ('HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy'):
-            env[k] = f'http://127.0.0.1:{free_port()}'
         before = snapshot(self.home)
+        # The real network is blocked (test hook); the updater reports the request it would have made.
         for action in (['check-update'], ['update', '--from-release', '--test-gh', 'none']):
-            rc, out = self.run_installer(*action, env=env, cwd=project)
+            rc, out = self.run_installer(*action, '--test-block-network', env=env, cwd=project)
+            self.assertNotEqual(rc, 0, out)
             self.assertIn('official release of Darjjj/autonomous-delivery-mode', out)
+            self.assertIn('blocked network request to https://api.github.com/repos/Darjjj/autonomous-delivery-mode/releases/latest', out)
             self.assertNotIn('9.9.9', out)
         self.assertEqual(srv.requests, [], 'the updater contacted a redirected source')
         self.assertEqual(diff(before, snapshot(self.home)), [])
@@ -891,7 +892,10 @@ class InstallerTests(unittest.TestCase):
         self.run_installer('rollback')
         rc, out = self.run_installer('update', '--from-release', *src, '--test-gh', self.fake_gh('exists-good'))
         self.assertEqual(rc, 0, out)
-        self.assertIn('GitHub artifact attestation verified', out)
+        self.assertIn('attestation stand-in passed (TEST MODE, not a verification)', out)
+        self.assertIn('TEST MODE', out)
+        self.assertNotIn('attestation: verified', out)
+        self.assertNotIn('attestation verified', out)
         # An archive that calls itself a pre-attestation version must be the official archive of that version
         # (only the real v1.0.0 asset qualifies), with or without gh.
         self.run_installer('uninstall')
@@ -1182,12 +1186,12 @@ class InstallerTests(unittest.TestCase):
         env = dict(self.env)
         for k in ('ADM_RELEASE_SOURCE', 'ADM_TEST_RELEASE_SOURCE', 'GITHUB_API_URL', 'GH_HOST'):
             env[k] = srv.url
-        for k in ('HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy'):
-            env[k] = f'http://127.0.0.1:{free_port()}'
         project = self.home / 'projects/game-mod'
         (project / '.adm-release-source').write_text(srv.url + '\n', encoding='utf-8')
-        rc, out = self.run_resident('update', '--test-gh', 'none', env=env, cwd=project)
+        rc, out = self.run_resident('update', '--test-gh', 'none', '--test-block-network', env=env, cwd=project)
+        self.assertNotEqual(rc, 0, out)
         self.assertIn('official release of Darjjj/autonomous-delivery-mode', out)
+        self.assertIn('blocked network request to https://api.github.com/repos/Darjjj/autonomous-delivery-mode/releases/latest', out)
         self.assertNotIn('9.9.9', out)
         self.assertEqual(srv.requests, [])
         self.assertEqual([k for k in diff(before, snapshot(self.home)) if 'game-mod' not in k], [])
@@ -1242,6 +1246,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         rc, out = self.run_resident('rollback')
         self.assertEqual(rc, 0, out)
+        self.assertIn('has no resident updater', out)                 # and how to update again
         self.assertFalse((self.claude_t() / 'tools').exists())       # back to the v1.0.1 copy, without an updater
         rc, out = self.run_installer('verify', pkg=old_pkg)
         self.assertEqual(rc, 0, out)
@@ -1286,6 +1291,82 @@ class InstallerTests(unittest.TestCase):
         self.run_installer('install', '--codex', pkg=self.make_pkg('1.2.0', 'b'))
         rc, out = self.run_installer('verify', pkg=self.make_pkg('1.2.0', 'c'))
         self.assertIn('version mismatch: Claude Code has v1.1.0, Codex has v1.2.0', out)
+
+    # -- review fixes ----------------------------------------------------------------------------------------
+    def test_43_stale_temp_cleanup_never_fails_the_run(self):
+        """H1: an old adm-update.* folder without the marker made every resident action exit 1 without output."""
+        if KIND != 'sh':
+            self.skipTest('the temporary copy exists only in the shell updater')
+        self.make_user_config()
+        self.run_installer('install', '--claude')
+        tmpdir = self.tmp / 'tmpdir'
+        old = tmpdir / 'adm-update.zzzzzz'
+        old.mkdir(parents=True)
+        (old / 'something').write_text('not ours', encoding='utf-8')
+        os.utime(old, (0, 86400 * 365))                          # far older than a day
+        env = dict(self.env, TMPDIR=str(tmpdir).replace('\\', '/'))
+        for action in ('version', 'verify'):
+            rc, out = self.run_resident(action, env=env)
+            self.assertEqual(rc, 0, f'{action}\n{out}')
+            self.assertTrue(out.strip(), action)
+        self.assertTrue(old.is_dir(), 'a folder without the marker must be left alone')
+
+    def test_44_test_options_are_refused_outside_the_test_suite(self):
+        """M5: --test-* options (a fake gh, a test source, faults) don't work in normal use."""
+        self.make_user_config()
+        self.run_installer('install', '--claude')
+        env = {k: v for k, v in self.env.items() if k != 'ADM_UPDATER_TEST'}
+        before = snapshot(self.home)
+        for args in (['update', '--from-release', '--test-gh', self.fake_gh('exists-good')],
+                     ['check-update', '--test-release-source', self.serve().url],
+                     ['update', '--test-fault', 'swap:claude'], ['check-update', '--test-block-network']):
+            rc, out = self.run_installer(*args, env=env)
+            self.assertEqual(rc, 2, f'{args}\n{out}')
+            self.assertIn('refused outside the test suite', out)
+            rc, out = self.run_resident(*args, env=env)
+            self.assertEqual(rc, 2, f'{args}\n{out}')
+            self.assertIn('refused outside the test suite', out)
+            self.assertNotIn('verified', out)
+        self.assertEqual(diff(before, snapshot(self.home)), [])
+
+    def test_45_rollback_across_a_major_version_needs_the_flag(self):
+        """M4: rollback honors the major-version guard too."""
+        self.make_user_config()
+        old = self.make_pkg('1.1.0', 'old')
+        self.run_installer('install', '--claude', pkg=old)
+        old_tree = tree_hash(self.claude_t())
+        major = self.make_pkg('2.0.0', 'major', spec_version='2.0.0')
+        rc, out = self.run_installer('update', '--claude', '--allow-major', pkg=major)
+        self.assertEqual(rc, 0, out)
+        before = snapshot(self.home)
+        rc, out = self.run_resident('rollback')
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn('crosses a major version', out)
+        self.assertEqual(diff(before, snapshot(self.home)), [], out)
+        rc, out = self.run_resident('rollback', '--allow-major')
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(tree_hash(self.claude_t()), old_tree)
+
+    def test_46_concurrent_runs_are_locked_out(self):
+        """L6: a run refuses while another holds the target's lock; a lock older than an hour is taken over."""
+        self.make_user_config()
+        old = self.make_pkg('1.1.0', 'old')
+        self.run_installer('install', '--claude', pkg=old)
+        lock = self.home / '.claude' / '.adm-lock-claude'
+        lock.mkdir()
+        new = self.make_pkg('1.2.0', 'new')
+        before = snapshot(self.claude_t())
+        for args in (('update', '--claude'), ('uninstall', '--claude')):
+            rc, out = self.run_installer(*args, pkg=new)
+            self.assertNotEqual(rc, 0, out)
+            self.assertIn('another installer or updater run', out)
+        self.assertEqual(diff(before, snapshot(self.claude_t())), [])
+        os.utime(lock, (0, 3600))
+        rc, out = self.run_installer('update', '--claude', pkg=new)
+        self.assertEqual(rc, 0, out)
+        self.assertIn('removed a lock older than an hour', out)
+        self.assert_pkg_installed(self.claude_t(), new)
+        self.assertFalse(lock.exists(), 'the lock is released after the run')
 
 
 if __name__ == '__main__':

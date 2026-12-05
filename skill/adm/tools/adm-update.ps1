@@ -340,24 +340,24 @@ function Clear-StaleCore([string]$T, [string]$Label) { # finish or remove what a
 
 # Runs $Body (a Deploy-One or Uninstall-One call) for target $T under an exclusive lock folder next to the skills
 # folder. A first install, whose folders don't exist yet, and a dry run need no lock.
-function Invoke-Locked([scriptblock]$Body, [string]$T, [string]$Label) {
-  $root = Get-StageRoot $T
-  if ($DryRun -or -not (Test-Path -LiteralPath $root -PathType Container)) { & $Body; return }
-  $lk = Join-Path $root ".adm-lock-$Label"
-  try { [void](New-Item -ItemType Directory -Path $lk -ErrorAction Stop) }
+function Invoke-Locked([scriptblock]$LockedBody, [string]$LockTarget, [string]$LockLabel) {
+  $lockRoot = Get-StageRoot $LockTarget
+  if ($DryRun -or -not (Test-Path -LiteralPath $lockRoot -PathType Container)) { & $LockedBody; return }
+  $lockDir = Join-Path $lockRoot ".adm-lock-$LockLabel"
+  try { [void](New-Item -ItemType Directory -Path $lockDir -ErrorAction Stop) }
   catch {
-    $stale = $false
-    try { $stale = (Get-Item -LiteralPath $lk -Force -ErrorAction Stop).LastWriteTime -lt (Get-Date).AddMinutes(-60) } catch {}
-    if ($stale) {
-      Remove-Tree $lk; [void](New-Item -ItemType Directory -Path $lk)
-      Write-Output "  note: removed a lock older than an hour that an interrupted run left behind ($lk)"
+    $lockStale = $false
+    try { $lockStale = (Get-Item -LiteralPath $lockDir -Force -ErrorAction Stop).LastWriteTime -lt (Get-Date).AddMinutes(-60) } catch {}
+    if ($lockStale) {
+      Remove-Tree $lockDir; [void](New-Item -ItemType Directory -Path $lockDir)
+      Write-Output "  note: removed a lock older than an hour that an interrupted run left behind ($lockDir)"
     } else {
-      Write-Output "REFUSED ${Label}: another installer or updater run is working on $T (lock: $lk)."
+      Write-Output "REFUSED ${LockLabel}: another installer or updater run is working on $LockTarget (lock: $lockDir)."
       Write-Output '  Nothing was changed. Try again when it has finished; if none is running, remove that folder.'
-      Add-Note "${Label}: refused (another run is active)"; $script:DeployOk = $false; return
+      Add-Note "${LockLabel}: refused (another run is active)"; $script:DeployOk = $false; return
     }
   }
-  try { & $Body } finally { try { [IO.Directory]::Delete($lk) } catch {} }
+  try { & $LockedBody } finally { try { [IO.Directory]::Delete($lockDir) } catch {} }
 }
 function Undo-Created([string[]]$Created) { # removes, if empty, the parent folders a failed fresh install created
   foreach ($d in $Created) {
