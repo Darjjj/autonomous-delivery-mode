@@ -48,9 +48,10 @@ done
 if [ -z "$package_root" ] && [ -z "$resident_of" ]; then
   rt_base=${TMPDIR:-/tmp}
   # Temporary copies that Windows could not delete while they ran are removed a day later.
-  find "$rt_base" -maxdepth 1 -name 'adm-update.*' -type d -mtime +0 2>/dev/null | while IFS= read -r rt_old; do
-    [ -f "$rt_old/.adm-update-temp" ] && rm -rf "$rt_old"
-  done
+  find "$rt_base" -maxdepth 1 -name 'adm-update.*' -type d -user "$(id -u 2>/dev/null || echo 0)" -mtime +0 2>/dev/null \
+    | while IFS= read -r rt_old; do
+        if [ -f "$rt_old/.adm-update-temp" ]; then rm -rf "$rt_old" 2>/dev/null || :; fi
+      done || :
   if rt_dir=$(mktemp -d "$rt_base/adm-update.XXXXXX" 2>/dev/null) && cp "$0" "$rt_dir/adm-update.sh" && : > "$rt_dir/.adm-update-temp"; then
     exec sh "$rt_dir/adm-update.sh" --resident-of "$(dirname "$self_dir")" "$@"
   fi
@@ -71,6 +72,7 @@ tmp=""
 # Removes the temporary download folder and, for the resident updater, its own temporary copy.
 on_exit() {
   [ -n "$tmp" ] && rm -rf "$tmp"
+  [ -n "${held_locks:-}" ] && unlock_all
   if [ "$mode" = resident ] && [ -f "$rt_dir/.adm-update-temp" ]; then rm -rf "$rt_dir" 2>/dev/null; fi
   return 0
 }
@@ -82,7 +84,7 @@ if [ "$mode" = package ]; then action=install; else action=version; fi
 want_claude=0; want_codex=0; legacy=0; force=0; dry=0; allow_major=0
 from_release=0; from_zip=""; sha_arg=""
 # Test-only parameters, used by tests/test_install.py. They are never read from the environment.
-test_source=""; test_fault=""; test_gh=""
+test_source=""; test_fault=""; test_gh=""; test_block=0
 while [ $# -gt 0 ]; do
   case "$1" in
     install|update|verify|doctor|uninstall|check-update|rollback|version) action=$1 ;;
@@ -99,6 +101,7 @@ while [ $# -gt 0 ]; do
     --test-release-source) [ $# -ge 2 ] || die_usage "--test-release-source needs a URL"; test_source=$2; shift ;;
     --test-fault) [ $# -ge 2 ] || die_usage "--test-fault needs a value"; test_fault=$2; shift ;;
     --test-gh) [ $# -ge 2 ] || die_usage "--test-gh needs a path"; test_gh=$2; shift ;;
+    --test-block-network) test_block=1 ;;
     -h|--help) usage; exit 0 ;;
     *) say "unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -121,6 +124,19 @@ fi
 if [ -n "$sha_arg" ]; then
   printf '%s' "$sha_arg" | grep -Eq '^[0-9a-fA-F]{64}$' || die_usage "--sha256 must be a 64-character hexadecimal SHA-256 hash"
   sha_arg=$(printf '%s' "$sha_arg" | tr 'A-F' 'a-f')
+fi
+# Test-only options work only when the test suite also sets ADM_UPDATER_TEST=1. While any is active, the run says
+# TEST MODE and never reports anything as verified.
+test_mode=0
+if [ -n "$test_source$test_fault$test_gh" ] || [ "$test_block" = 1 ]; then
+  [ "${ADM_UPDATER_TEST:-}" = 1 ] || die_usage "test-only options are refused outside the test suite (they need ADM_UPDATER_TEST=1)"
+  test_mode=1
+  say "TEST MODE: test-only options are active; nothing this run reports counts as verification."
+fi
+# L10: every integrity check needs a SHA-256 tool.
+if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1 && ! command -v openssl >/dev/null 2>&1; then
+  say "ERROR: no SHA-256 tool was found (sha256sum, shasum or openssl). The installer needs one to check files. Nothing was changed."
+  exit 1
 fi
 if [ -n "$test_source" ]; then
   # Loopback only: the test hook can never point the updater at another host.
@@ -317,6 +333,36 @@ nested() { # true (and undone) when mv put the new copy inside an existing targe
     return 0
   fi
   return 1
+}
+held_locks=""
+lock_target() { # $1 target, $2 label: an exclusive lock folder next to the skills folder
+  lk_d="$(stage_root "$1")/.adm-lock-$2"
+  if ! mkdir "$lk_d" 2>/dev/null; then
+    if [ -d "$lk_d" ] && [ -n "$(find "$lk_d" -maxdepth 0 -mmin +60 2>/dev/null)" ] && rm -rf "$lk_d" && mkdir "$lk_d" 2>/dev/null; then
+      say "  note: removed a lock older than an hour that an interrupted run left behind ($lk_d)"
+    else
+      say "REFUSED $2: another installer or updater run is working on $1 (lock: $lk_d)."
+      say "  Nothing was changed. Try again when it has finished; if none is running, remove that folder."
+      note "$2: refused (another run is active)"; return 1
+    fi
+  fi
+  held_locks="$held_locks
+$lk_d"
+  return 0
+}
+unlock_all() {
+  printf '%s\n' "$held_locks" | while IFS= read -r ul_d; do [ -n "$ul_d" ] && rmdir "$ul_d" 2>/dev/null; done || :
+  held_locks=""
+}
+# Runs $1 (deploy_one or uninstall_one) for target $3 under the lock. A first install, whose folders don't exist
+# yet, and a dry run need no lock.
+locked() {
+  lo_fn=$1; shift
+  if [ "$dry" = 1 ] || [ ! -d "$(stage_root "$2")" ]; then "$lo_fn" "$@"; return $?; fi
+  lock_target "$2" "$1" || return 1
+  if "$lo_fn" "$@"; then lo_r=0; else lo_r=1; fi
+  unlock_all
+  return $lo_r
 }
 undo_created() { # removes, if empty, the parent folders a failed fresh install created (deepest first)
   printf '%s
@@ -622,6 +668,9 @@ offline_hint() {
   say "    $me update --from-zip <folder>/autonomous-delivery-mode-v<version>.tar.gz"
 }
 http_get() { # $1 url, $2 output file
+  if [ "$test_block" = 1 ]; then
+    say "TEST MODE: blocked network request to $1. Nothing was changed."; return 1
+  fi
   if ! on_path curl; then
     say "ERROR: curl is needed to download releases, and it was not found. Nothing was changed."; offline_hint; return 1
   fi
@@ -721,8 +770,14 @@ attestation_check() {
     checks="$checks; attestation NOT CHECKED (gh could not query GitHub)"; return 0
   fi
   if [ "$ac_found" = 1 ]; then
-    if "$ac_gh" attestation verify "$1" --repo "$REPO_SLUG" >/dev/null 2>&1; then
-      say "attestation: verified with gh attestation verify ($REPO_SLUG)"
+    # Pinned to this repository's release workflow and to the release's own tag.
+    if "$ac_gh" attestation verify "$1" --repo "$REPO_SLUG" --signer-workflow "$REPO_SLUG/.github/workflows/release.yml" \
+         --source-ref "refs/tags/v$2" >/dev/null 2>&1; then
+      if [ "$test_mode" = 1 ]; then
+        say "TEST MODE: the stand-in attestation check passed (this is not a verification)"
+        checks="$checks; attestation stand-in passed (TEST MODE, not a verification)"; return 0
+      fi
+      say "attestation: verified with gh attestation verify ($REPO_SLUG, release workflow, tag v$2)"
       checks="$checks; GitHub artifact attestation verified"; return 0
     fi
     say "ABORTED: this archive has a GitHub artifact attestation, but it did NOT verify. Nothing was changed."
@@ -875,7 +930,7 @@ release_update() {
       say "left as is $(label_of "$ru_t"): v$(marker_version "$ru_t") is newer than v$rel_ver"
       note "$(label_of "$ru_t"): left as is (newer than the release)"; continue
     fi
-    deploy_one "$(label_of "$ru_t")" "$ru_t" "$rel_root/skill/adm" "$rel_ver" update || ru_rc=1
+    locked deploy_one "$(label_of "$ru_t")" "$ru_t" "$rel_root/skill/adm" "$rel_ver" update || ru_rc=1
   done < "$tmp/targets"
   say ""
   say "Summary:$summary"
@@ -943,8 +998,21 @@ rollback() {
     if ! ours "$rb_from" || [ "$(manifest "$rb_from")" != "$(recorded "$rb_from")" ] || ! rb_why=$(validate_skill "$rb_from"); then
       say "FAILED $rb_l: the kept copy in $rb_p is damaged or incomplete; nothing was changed."; rb_rc=1; continue
     fi
+    rb_v=$(marker_version "$rb_from"); rb_cur=""
+    present "$rb_t" && ours "$rb_t" && rb_cur=$(marker_version "$rb_t")
+    if [ -n "$rb_cur" ] && [ "$allow_major" != 1 ] && { is_major_change "$rb_cur" "$rb_v" || is_major_change "$rb_v" "$rb_cur" \
+         || [ "$(major_of "$(spec_version "$rb_from")")" != "$(major_of "$(spec_version "$rb_t")")" ]; }; then
+      say "REFUSED $rb_l: rolling back from v$rb_cur to v$rb_v crosses a major version. Records written under v$rb_cur may"
+      say "  not be resumable under v$rb_v. Re-run with --allow-major to roll back anyway. Nothing was changed."
+      note "$rb_l: refused (rollback across a major version needs --allow-major)"; rb_rc=1; continue
+    fi
     consume_after=$rb_p
-    deploy_one "$rb_l" "$rb_t" "$rb_from" "$(marker_version "$rb_from")" rollback || rb_rc=1
+    if locked deploy_one "$rb_l" "$rb_t" "$rb_from" "$rb_v" rollback; then
+      if [ "$dry" = 0 ] && [ ! -f "$rb_t/tools/adm-update.sh" ]; then
+        say "  note: v$rb_v has no resident updater. To update again, run the one-command update from the README, or"
+        say "  install.sh update --from-release from an extracted v1.0.1 or later release folder."
+      fi
+    else rb_rc=1; fi
     consume_after=""
   done <<EOF
 $rb_list
@@ -977,10 +1045,10 @@ case "$action" in
       fi
     fi
     rc=0
-    if [ "$want_claude" = 1 ]; then deploy_one claude "$claude_t" "$src" "$version" "$action" || rc=1; fi
-    if [ "$want_codex" = 1 ]; then deploy_one "$(label_of "$codex_t")" "$codex_t" "$src" "$version" "$action" || rc=1; fi
+    if [ "$want_claude" = 1 ]; then locked deploy_one claude "$claude_t" "$src" "$version" "$action" || rc=1; fi
+    if [ "$want_codex" = 1 ]; then locked deploy_one "$(label_of "$codex_t")" "$codex_t" "$src" "$version" "$action" || rc=1; fi
     if [ "$action" = update ] && [ "$want_codex" = 1 ] && [ "$legacy" = 0 ] && present "$legacy_t" && ours "$legacy_t"; then
-      deploy_one codex-legacy "$legacy_t" "$src" "$version" update || rc=1
+      locked deploy_one codex-legacy "$legacy_t" "$src" "$version" update || rc=1
     elif [ "$want_codex" = 1 ] && present "$codex_other"; then
       say "WARNING: another 'adm' skill exists at $codex_other; Codex may list two."
     fi
@@ -1000,8 +1068,8 @@ case "$action" in
   uninstall)
     [ "$want_claude" = 0 ] && [ "$want_codex" = 0 ] && { want_claude=1; want_codex=1; }
     rc=0
-    if [ "$want_claude" = 1 ]; then uninstall_one claude "$claude_t" || rc=1; fi
-    if [ "$want_codex" = 1 ]; then uninstall_one "$(label_of "$codex_t")" "$codex_t" || rc=1; fi
+    if [ "$want_claude" = 1 ]; then locked uninstall_one claude "$claude_t" || rc=1; fi
+    if [ "$want_codex" = 1 ]; then locked uninstall_one "$(label_of "$codex_t")" "$codex_t" || rc=1; fi
     say "ADM progress records in your projects (.adm/ folders) were not touched."
     exit $rc ;;
   verify|doctor)

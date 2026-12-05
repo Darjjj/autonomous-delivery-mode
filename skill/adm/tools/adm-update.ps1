@@ -34,7 +34,7 @@ param(
   # Set by install.ps1: run as the installer for that release folder. Without it, this is the resident updater.
   [string]$PackageRoot,
   # Test-only parameters, used by tests/test_install.py. They are never read from the environment.
-  [string]$TestReleaseSource, [string]$TestFault, [string]$TestGh
+  [string]$TestReleaseSource, [string]$TestFault, [string]$TestGh, [switch]$TestBlockNetwork
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -78,6 +78,14 @@ if ($FromRelease -or $FromZip) {
 if ($Sha256) {
   if ($Sha256 -notmatch '^[0-9a-fA-F]{64}$') { Stop-Usage '-Sha256 must be a 64-character hexadecimal SHA-256 hash.' }
   $Sha256 = $Sha256.ToLowerInvariant()
+}
+# Test-only options work only when the test suite also sets ADM_UPDATER_TEST=1. While any is active, the run says
+# TEST MODE and never reports anything as verified.
+$TestMode = $false
+if ($TestReleaseSource -or $TestFault -or $TestGh -or $TestBlockNetwork) {
+  if ($env:ADM_UPDATER_TEST -ne '1') { Stop-Usage 'Test-only options are refused outside the test suite (they need ADM_UPDATER_TEST=1).' }
+  $TestMode = $true
+  Write-Output 'TEST MODE: test-only options are active; nothing this run reports counts as verification.'
 }
 if ($TestReleaseSource -and $TestReleaseSource -notmatch '^http://(127\.0\.0\.1|localhost):[0-9]{1,5}$') {
   # Loopback only: the test hook can never point the updater at another host.
@@ -282,13 +290,30 @@ function Get-NewestPrevious([string]$Label) { # the newest intact kept copy, or 
 # Staging happens next to the provider's skills folder (for example ~\.claude\.adm-staging-...), never inside it,
 # so no provider can discover a second "adm" skill while an update is in progress. Same parent folder, so the
 # final step is a rename on one volume.
-function Get-StageRoot([string]$T) { Split-Path (Split-Path $T -Parent) -Parent }
+function Get-StageRoot([string]$T) {
+  $skills = Split-Path $T -Parent
+  try {
+    $it = Get-Item -LiteralPath $skills -Force -ErrorAction Stop
+    if ($it.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+      $tg = @($it.Target)[0]
+      if ($tg) {
+        if (-not [IO.Path]::IsPathRooted($tg)) { $tg = Join-Path (Split-Path $skills -Parent) $tg }
+        return (Split-Path ([IO.Path]::GetFullPath($tg)) -Parent)
+      }
+    }
+  } catch {}
+  Split-Path $skills -Parent
+}
 function New-Stage([string]$T) {
   $d = New-UniqueDir (Get-StageRoot $T) '.adm-staging-' ''
   [IO.File]::WriteAllText((Join-Path $d '.adm-staging'), "target=$T`n")
   $d
 }
-function Clear-Stale([string]$T, [string]$Label) { # finish or remove what an interrupted run left behind
+function Clear-Stale([string]$T, [string]$Label) {
+  try { Clear-StaleCore $T $Label }
+  catch { Write-Output "WARNING ${Label}: could not clean up after an interrupted update ($($_.Exception.Message)); it was left as it is." }
+}
+function Clear-StaleCore([string]$T, [string]$Label) { # finish or remove what an interrupted run left behind
   $root = Get-StageRoot $T
   if (-not (Test-Path -LiteralPath $root -PathType Container)) { return }
   foreach ($s in @(Get-ChildItem -LiteralPath $root -Directory -Force -Filter '.adm-staging-*')) {
@@ -313,6 +338,27 @@ function Clear-Stale([string]$T, [string]$Label) { # finish or remove what an in
   }
 }
 
+# Runs $Body (a Deploy-One or Uninstall-One call) for target $T under an exclusive lock folder next to the skills
+# folder. A first install, whose folders don't exist yet, and a dry run need no lock.
+function Invoke-Locked([scriptblock]$Body, [string]$T, [string]$Label) {
+  $root = Get-StageRoot $T
+  if ($DryRun -or -not (Test-Path -LiteralPath $root -PathType Container)) { & $Body; return }
+  $lk = Join-Path $root ".adm-lock-$Label"
+  try { [void](New-Item -ItemType Directory -Path $lk -ErrorAction Stop) }
+  catch {
+    $stale = $false
+    try { $stale = (Get-Item -LiteralPath $lk -Force -ErrorAction Stop).LastWriteTime -lt (Get-Date).AddMinutes(-60) } catch {}
+    if ($stale) {
+      Remove-Tree $lk; [void](New-Item -ItemType Directory -Path $lk)
+      Write-Output "  note: removed a lock older than an hour that an interrupted run left behind ($lk)"
+    } else {
+      Write-Output "REFUSED ${Label}: another installer or updater run is working on $T (lock: $lk)."
+      Write-Output '  Nothing was changed. Try again when it has finished; if none is running, remove that folder.'
+      Add-Note "${Label}: refused (another run is active)"; $script:DeployOk = $false; return
+    }
+  }
+  try { & $Body } finally { try { [IO.Directory]::Delete($lk) } catch {} }
+}
 function Undo-Created([string[]]$Created) { # removes, if empty, the parent folders a failed fresh install created
   foreach ($d in $Created) {
     if ($d -and (Test-Path -LiteralPath $d -PathType Container) -and -not (Get-ChildItem -LiteralPath $d -Force)) { try { [IO.Directory]::Delete($d) } catch {} }
@@ -619,6 +665,7 @@ function Show-OfflineHint {
 # Downloads $Url to $Out. Sets $script:GetOk.
 function Invoke-Get([string]$Url, [string]$Out) {
   $script:GetOk = $false
+  if ($TestBlockNetwork) { Write-Output "TEST MODE: blocked network request to $Url. Nothing was changed."; return }
   try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
   if (-not $TestReleaseSource -and -not $Url.StartsWith('https://')) { Write-Output "ERROR: refusing a non-HTTPS URL: $Url"; return }
   try {
@@ -725,9 +772,14 @@ function Test-Attestation([string]$Archive, [string]$Ver) {
     $script:Checks += '; attestation NOT CHECKED (gh could not query GitHub)'; return
   }
   if ($apiOk -and $out -match '"bundle"') {
-    & $gh attestation verify $Archive --repo $RepoSlug *> $null
+    # Pinned to this repository's release workflow and to the release's own tag.
+    & $gh attestation verify $Archive --repo $RepoSlug --signer-workflow "$RepoSlug/.github/workflows/release.yml" --source-ref "refs/tags/v$Ver" *> $null
     if ($LASTEXITCODE -eq 0) {
-      Write-Output "attestation: verified with gh attestation verify ($RepoSlug)"
+      if ($TestMode) {
+        Write-Output 'TEST MODE: the stand-in attestation check passed (this is not a verification)'
+        $script:Checks += '; attestation stand-in passed (TEST MODE, not a verification)'; return
+      }
+      Write-Output "attestation: verified with gh attestation verify ($RepoSlug, release workflow, tag v$Ver)"
       $script:Checks += '; GitHub artifact attestation verified'; return
     }
     Write-Output 'ABORTED: this archive has a GitHub artifact attestation, but it did NOT verify. Nothing was changed.'
@@ -872,7 +924,7 @@ function Invoke-ReleaseUpdate {
       if ((Test-Entry $t) -and (Test-Ours $t) -and -not (Test-Link $t) -and (Test-VersionLower $relVer (Get-MarkerVersion $t))) {
         Write-Output "left as is ${l}: v$(Get-MarkerVersion $t) is newer than v$relVer"; Add-Note "${l}: left as is (newer than the release)"; continue
       }
-      Deploy-One $l $t (Join-Path $root 'skill\adm') $relVer 'update'
+      Invoke-Locked { Deploy-One $l $t (Join-Path $root 'skill\adm') $relVer 'update' } $t $l
       if (-not $script:DeployOk) { $rc = 1 }
     }
     Write-Output ''
@@ -939,10 +991,21 @@ function Invoke-Rollback {
     if (-not (Test-Ours $from) -or (Get-Manifest $from) -ne (Get-Recorded $from) -or (Test-Skill $from)) {
       Write-Output "FAILED ${l}: the kept copy in $($prev[0]) is damaged or incomplete; nothing was changed."; $rc = 1; continue
     }
+    $rv = Get-MarkerVersion $from
+    $cv = if ((Test-Entry $t) -and (Test-Ours $t)) { Get-MarkerVersion $t } else { '' }
+    if ($cv -and -not $AllowMajor -and ((Test-MajorChange $cv $rv) -or (Test-MajorChange $rv $cv) -or ((Get-Major (Get-SpecVersion $from)) -ne (Get-Major (Get-SpecVersion $t))))) {
+      Write-Output "REFUSED ${l}: rolling back from v$cv to v$rv crosses a major version. Records written under v$cv may"
+      Write-Output "  not be resumable under v$rv. Re-run with -AllowMajor to roll back anyway. Nothing was changed."
+      Add-Note "${l}: refused (rollback across a major version needs -AllowMajor)"; $rc = 1; continue
+    }
     $script:ConsumeAfter = $prev[0]
-    Deploy-One $l $t $from (Get-MarkerVersion $from) 'rollback'
+    Invoke-Locked { Deploy-One $l $t $from $rv 'rollback' } $t $l
     $script:ConsumeAfter = ''
     if (-not $script:DeployOk) { $rc = 1 }
+    elseif (-not $DryRun -and -not (Test-Path -LiteralPath (Join-Path $t 'tools\adm-update.ps1'))) {
+      Write-Output "  note: v$rv has no resident updater. To update again, run the one-command update from the README, or"
+      Write-Output '  install.ps1 update -FromRelease from an extracted v1.0.1 or later release folder.'
+    }
   }
   if (-not $any) { Write-Output 'Nothing to roll back: no previous version is kept. (Updates keep one from v1.0.1 on.)'; return 1 }
   Write-Output ''
@@ -973,10 +1036,10 @@ switch ($Action) {
       }
     }
     $ok = $true
-    if ($doClaude) { Deploy-One 'claude' $ClaudeT $Src $Version $Action; if (-not $script:DeployOk) { $ok = $false } }
-    if ($doCodex) { Deploy-One (Get-Label $CodexT) $CodexT $Src $Version $Action; if (-not $script:DeployOk) { $ok = $false } }
+    if ($doClaude) { Invoke-Locked { Deploy-One 'claude' $ClaudeT $Src $Version $Action } $ClaudeT 'claude'; if (-not $script:DeployOk) { $ok = $false } }
+    if ($doCodex) { Invoke-Locked { Deploy-One (Get-Label $CodexT) $CodexT $Src $Version $Action } $CodexT (Get-Label $CodexT); if (-not $script:DeployOk) { $ok = $false } }
     if ($Action -eq 'update' -and $doCodex -and -not $CodexLegacy -and (Test-Entry $LegacySkill) -and (Test-Ours $LegacySkill)) {
-      Deploy-One 'codex-legacy' $LegacySkill $Src $Version 'update'; if (-not $script:DeployOk) { $ok = $false }
+      Invoke-Locked { Deploy-One 'codex-legacy' $LegacySkill $Src $Version 'update' } $LegacySkill 'codex-legacy'; if (-not $script:DeployOk) { $ok = $false }
     } elseif ($doCodex -and (Test-Entry $CodexOther)) { Write-Output "WARNING: another 'adm' skill exists at $CodexOther; Codex may list two." }
     if ($doClaude -and (Test-Entry $ClaudeT) -and (Test-Ours $ClaudeT)) { Show-PluginReport (Get-MarkerVersion $ClaudeT) }
     Write-Output ''
@@ -994,8 +1057,8 @@ switch ($Action) {
     $doClaude = [bool]$Claude; $doCodex = [bool]$Codex
     if (-not $doClaude -and -not $doCodex) { $doClaude = $true; $doCodex = $true }
     $ok = $true
-    if ($doClaude) { Uninstall-One 'claude' $ClaudeT; if (-not $script:DeployOk) { $ok = $false } }
-    if ($doCodex) { Uninstall-One (Get-Label $CodexT) $CodexT; if (-not $script:DeployOk) { $ok = $false } }
+    if ($doClaude) { Invoke-Locked { Uninstall-One 'claude' $ClaudeT } $ClaudeT 'claude'; if (-not $script:DeployOk) { $ok = $false } }
+    if ($doCodex) { Invoke-Locked { Uninstall-One (Get-Label $CodexT) $CodexT } $CodexT (Get-Label $CodexT); if (-not $script:DeployOk) { $ok = $false } }
     Write-Output 'ADM progress records in your projects (.adm folders) were not touched.'
     if ($ok) { exit 0 } else { exit 1 }
   }

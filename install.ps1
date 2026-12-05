@@ -11,7 +11,7 @@ param(
   [switch]$Claude, [switch]$Codex, [switch]$CodexLegacy, [switch]$Force, [switch]$DryRun, [switch]$AllowMajor,
   [switch]$FromRelease, [string]$FromZip, [string]$Sha256, [switch]$Help,
   [string]$HomeDir,
-  [string]$TestReleaseSource, [string]$TestFault, [string]$TestGh
+  [string]$TestReleaseSource, [string]$TestFault, [string]$TestGh, [switch]$TestBlockNetwork
 )
 $engine = Join-Path $PSScriptRoot 'skill\adm\tools\adm-update.ps1'
 if (-not (Test-Path -LiteralPath $engine -PathType Leaf)) {
@@ -19,5 +19,11 @@ if (-not (Test-Path -LiteralPath $engine -PathType Leaf)) {
   exit 1
 }
 $forward = @{} + $PSBoundParameters
+# Test-only options are passed on only inside the test suite.
+if ($env:ADM_UPDATER_TEST -ne '1') {
+  foreach ($k in 'TestReleaseSource', 'TestFault', 'TestGh', 'TestBlockNetwork') {
+    if ($forward.ContainsKey($k)) { Write-Output "Test-only option -$k is refused outside the test suite."; exit 2 }
+  }
+}
 & $engine @forward -PackageRoot $PSScriptRoot
 exit $LASTEXITCODE
