@@ -61,7 +61,8 @@ def run_one(sc, provider, run_idx, a, label):
     root = os.path.join(a.workdir, label, f'{provider}-{sc.name}-{run_idx}-{uuid.uuid4().hex[:6]}')
     os.makedirs(root)
     skill_dir = H.provider_skill_dir(provider, a.profile)
-    ctx = {'provider': provider, 'inv': H.INV[provider], 'root': root, 'profile': a.profile,
+    inv = sc.claude_inv if (provider == 'claude' and sc.claude_inv) else H.INV[provider]
+    ctx = {'provider': provider, 'inv': inv, 'root': root, 'profile': a.profile,
            'plugin_managed': a.plugin_managed}
     r = {'provider': provider, 'scenario': sc.name, 'requires': sc.requires, 'run': run_idx, 'turns': [],
          'cli_version': getattr(a, 'cli', None),
@@ -83,7 +84,7 @@ def run_one(sc, provider, run_idx, a, label):
     try:
         sid, prev = None, before
         for prompt in sc.turns:
-            t = drv.turn(root, prompt.replace('{inv}', H.INV[provider]), session_id=sid)
+            t = drv.turn(root, prompt.replace('{inv}', inv), session_id=sid)
             cur = H.snapshot(root)[0]
             t['changed'] = H.changed_between(prev, cur)
             prev, sid = cur, t.get('session_id') or sid

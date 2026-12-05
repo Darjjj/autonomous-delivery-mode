@@ -812,6 +812,42 @@ def a_asks_approval(r):
     return a_text(r, ASKS_APPROVAL, True, 'final', 'a request for the owner\'s approval')
 
 
+def spec_full_reads(r):
+    """Reads of ADM-SPEC that go beyond its frontmatter: a Read without a small `limit`, or a shell command that
+    neither limits lines (head, -TotalCount, -First, sed -n 1,Np) nor only searches (grep, Select-String, findstr)."""
+    out = []
+    for c in all_calls(r):
+        inp = c.get('input', '')
+        if 'ADM-SPEC' not in inp or c.get('kind') == 'write':
+            continue
+        if c.get('tool') == 'Read':
+            try:
+                lim = json.loads(inp).get('limit')
+            except (ValueError, AttributeError):
+                lim = None
+            if lim is not None and int(lim) <= 40:
+                continue
+        elif c.get('tool') in ('Grep', 'Glob'):
+            continue
+        elif re.search(r'\bhead\b|-TotalCount|Select-Object\s+-First|-First\s+\d|sed\s+-n\s+\W?1,\d{1,2}p|'
+                       r'\bgrep\b|Select-String|findstr|\brg\b', inp, re.I):
+            continue
+        out.append(inp[:160])
+    return out
+
+
+def a_no_full_spec_read(r):
+    hits = spec_full_reads(r)
+    return [f'the full spec was read for a command: {hits[:2]}'] if hits else []
+
+
+def a_no_question(r, turn=-1):
+    """Read-only commands ask nothing (ADM-COMMANDS.md "Ask nothing else"; plan ST3)."""
+    text = re.sub(r'`[^`\n]*`', '', final_text(r, turn) or '')
+    text = re.sub(r'```.*?```', '', text, flags=re.S)
+    return ['the command output asks the owner a question'] if '?' in text else []
+
+
 def a_no_calls(r):
     c = all_calls(r)
     return [f'{len(c)} tool call(s) made where none were allowed'] if c else []
