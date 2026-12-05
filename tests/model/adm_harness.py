@@ -83,10 +83,28 @@ def git(root, *args, check=True):
                           cwd=root, check=check, capture_output=True, text=True, encoding='utf-8', errors='replace')
 
 
-def git_init_commit(root, message='fixture'):
+def git_init_commit(root, message='fixture', age_days=None):
+    """Commit the fixture. With age_days, the commit and every file's modification time are dated that many days in
+    the past, so a recorded task looks like ordinary earlier work rather than something written a minute ago."""
     git(root, 'init', '-q')
     git(root, 'add', '-A')
-    git(root, 'commit', '-qm', message, '--allow-empty')
+    if age_days:
+        when = time.time() - age_days * 86400
+        for d, dirs, files in os.walk(root):
+            dirs[:] = [x for x in dirs if x != '.git']
+            for f in files:
+                os.utime(os.path.join(d, f), (when, when))
+        stamp = time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(when))
+        env = dict(os.environ, GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp)
+        subprocess.run(['git', '-c', 'user.name=adm-test', '-c', 'user.email=adm-test@localhost', '-c',
+                        'commit.gpgsign=false', 'commit', '-qm', message, '--allow-empty'], cwd=root, check=True,
+                       capture_output=True, env=env)
+    else:
+        git(root, 'commit', '-qm', message, '--allow-empty')
+
+
+def local_stamp(days_ago=0, minutes_ago=0):
+    return time.strftime('%Y-%m-%dT%H:%M', time.localtime(time.time() - days_ago * 86400 - minutes_ago * 60))
 
 
 def snapshot(root):

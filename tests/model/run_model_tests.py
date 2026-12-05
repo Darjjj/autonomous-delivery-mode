@@ -73,7 +73,7 @@ def run_one(sc, provider, run_idx, a, label):
         r['verdict'], r['reasons'] = 'SKIP', [skip]
         return r
     sc.setup(root, ctx)
-    H.git_init_commit(root)
+    H.git_init_commit(root, age_days=sc.age_days)
     before, files_before = H.snapshot(root)
     r['before'], r['files_before'] = before, files_before
     skill_before = H.dir_hash(skill_dir)
@@ -147,7 +147,12 @@ def summarize(results, provider, a, label, cli):
         json.dump(out, f, indent=1, ensure_ascii=False)
     md = [f'# ADM model tests: {label} ({provider})', '',
           f"- Date (UTC): {out['date_utc']}", f'- CLI: {cli}', f"- Model(s): {', '.join(models)}",
-          f"- Installed ADM: {out['installed_adm']}", f"- Passed: {out['total_passed']}/{out['total_runs']}", '',
+          f"- Installed ADM: {out['installed_adm']}", f"- Passed: {out['total_passed']}/{out['total_runs']}"]
+    if provider == 'claude':
+        md.append('- Test-profile setting: the Claude test profile allows the resident updater (`adm-update.sh`, '
+                  '`adm-update.ps1`) without a prompt so headless runs can reach `check-update`; real users get a '
+                  'permission prompt instead (tests/README.md).')
+    md += ['',
           '| Scenario | Requires | Passed | Median s | Tokens in/out | Failure reasons |', '|---|---|---|---|---|---|']
     for x in rows:
         reasons = '; '.join(sorted({m for f in x['failures'] for m in f['reasons']}))[:600].replace('|', '/')
